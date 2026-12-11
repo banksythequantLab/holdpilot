@@ -6,6 +6,13 @@ import { checkBusinessNumber } from '../safety.js';
 // caller changes it. Simple facts (today's hours) are answered from the lookup, no call needed.
 
 const NEEDS_NAME = /order|appointment|reservation|booking|account|bill|invoice|prescription|refill|delivery|claim|policy|cancel|reschedul|refund|status|pick ?up|confirm/i;
+// Questions (price, stock, whether they do X) default to "get the answer and call me": nobody wants
+// to be put on the line to hear a price. Tasks that need the person (book, change, cancel) default to joining.
+const INFO_TASK = /\b(find out|ask|check|see (if|whether)|how much|price|cost|in stock|available|availability|do they (have|carry|sell|take|accept)|whether|what (is|are|kind|size|time))\b/i;
+const NEEDS_PERSON = /\b(book|schedul|reschedul|appointment|reservation|cancel|change|order|refund|pay|dispute|return|complain)/i;
+const CONNECT_ME = /\b(put me (through|on)|connect me|transfer me|patch me|talk to (them|someone|a person) myself|i('ll| will) (talk|speak) to them)\b/i;
+const STORE_WORDS = /\b(store|location|branch|address|wrong (one|place)|different (one|place)|other (one|place)|not that one)\b/i;
+const BARE_NO = /^(no|nope|nah|no[,.]? (that'?s )?(not|wrong)( right)?|that'?s (not right|wrong))[.!]?$/i;
 const HOURS_QUESTION = /\b(what time|hours|clos(e|es|ed|ing)|open(s|ing)?)\b/i;
 
 export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith, startCall }) {
@@ -18,6 +25,9 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
   let candidates = [];
   let readBackCount = 0;
   let hoursGiven = false;
+  let connect = false;        // the caller asked to be put through
+  let interrupted = false;    // the caller spoke over our last line, so they may not have heard it
+  const reportMode = () => req.callback || (!connect && INFO_TASK.test(req.task) && !NEEDS_PERSON.test(req.task));
 
   const shortAddress = (a) => (a || '').split(',')[0];
   const lookupFor = (r) => [r.business, r.location].filter(Boolean).join(' ');
@@ -55,7 +65,7 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
 
   function readBack() {
     state = 'confirm';
-    const plan = req.callback ? 'call you back with what they say' : 'ring you when a person picks up';
+    const plan = reportMode() ? 'call you back with what they say' : 'ring you when a person picks up';
     if (readBackCount === 0) {
       const forWhom = req.name ? ` for ${req.name}` : '';
       say(`I found ${found.name} at ${shortAddress(found.address)}. I'll call them${forWhom} to ${req.task}, and ${plan}. Is that right?`);
@@ -91,16 +101,24 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
       task: `${req.task} (${req.business}${req.location ? `, ${req.location}` : ''})`,
       summary: req.task,
       name: req.name || 'my client',
-      prefer: req.callback ? 'report' : 'bridge', // report: HoldPilot gets the answer and calls you with it
+      prefer: reportMode() ? 'report' : 'bridge', // report: HoldPilot gets the answer and calls you with it
       business: found,
     });
   }
 
   return {
     get state() { return state; },
+    // The caller started talking over HoldPilot's last line.
+    // Only counts if they cut in before most of the line was spoken; a "yes" over the last words is fine.
+    onInterrupt(heard = '') { if (String(heard).length < lastLine.length * 0.7) interrupted = true; },
 
     async onTurn(text) {
       if (state === 'closed') return;
+      const missedLast = interrupted;
+      interrupted = false;
+      if (CONNECT_ME.test(text)) connect = true;
+      // They missed the read-back: the next one is the full version, with the store's address.
+      if (missedLast && state === 'confirm') readBackCount = 0;
 
       // First thing the caller says.
       if (!req) {
@@ -108,6 +126,17 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
         if (!x.business && !x.task) return say('Which business should I call, and what do you need from them?');
         req = { business: x.business, location: x.location, task: x.task === 'handle a request' ? '' : tidy(x.task), name: x.name, callback: x.callback };
         return advance();
+      }
+
+      // Answer to "which part should I change?"
+      if (state === 'whichPart') {
+        if (STORE_WORDS.test(text) && !/\b(on|at|in) [A-Z0-9]/.test(text)) {
+          const next = candidates.shift();
+          if (next) { found = next; readBackCount = 0; state = 'confirm'; return say(`How about ${next.name} at ${shortAddress(next.address)}? Is that the one?`); }
+          state = 'ask';
+          return say('Which location should I call? A street or neighborhood helps.');
+        }
+        state = 'confirm';
       }
 
       // Answer to "what name is that under?"
@@ -124,6 +153,8 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
       log.info({ intent: u.intent }, 'caller reply understood as');
 
       if (u.intent === 'yes') {
+        // They talked over the read-back, so they never heard what they're agreeing to. Say it again first.
+        if (state === 'confirm' && missedLast) { readBackCount = 0; return readBack(); }
         if (state === 'confirm') return startJob();
         if (state === 'offerCall') {
           if (NEEDS_NAME.test(req.task) && !req.name) { state = 'askName'; return say(`What name is that under at ${found.name}?`); }
@@ -133,6 +164,13 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
       }
       if (u.intent === 'no') {
         if (state === 'offerCall') return endWith('Okay, I won\'t call. Goodbye.');
+        // A bare "no" to a read-back that has several parts: ask which part, don't guess it was the store.
+        if (state === 'confirm' && BARE_NO.test(text.trim()) && !STORE_WORDS.test(text)) {
+          state = 'whichPart';
+          return say(reportMode()
+            ? `Okay. Is it the store that's wrong, or what I should ask?`
+            : `Okay. Is it the store that's wrong, or would you rather I just get the answer and call you back?`);
+        }
         const next = candidates.shift();
         if (state === 'confirm' && next) {
           found = next;

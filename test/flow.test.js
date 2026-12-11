@@ -182,7 +182,7 @@ async function intakeHarness(env = {}) {
 }
 
 test('intake: request split into pieces is heard as one request', async () => {
-  const h = await intakeHarness({ TURN_SETTLE_MS: '150' });
+  const h = await intakeHarness({ TURN_SETTLE_MS: '150', INTAKE_SETTLE_MS: '150' });
   h.prompt('I need to move my Thursday dental cleaning to next week, afternoons.');
   await h.settle(50);
   h.prompt("It's under Alex Rivera.");

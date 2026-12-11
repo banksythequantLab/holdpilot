@@ -25,6 +25,12 @@ export function loadConfig(env = process.env) {
     validateTwilio: env.VALIDATE_TWILIO !== '0',
     // Speech-to-text delivers one spoken turn in pieces; wait this long for the rest before answering.
     turnSettleMs: num(env.TURN_SETTLE_MS, 1000),
+    // Callers pause mid-thought ("I don't want a call back." ... "Just ask the questions."): wait a bit longer.
+    intakeSettleMs: num(env.INTAKE_SETTLE_MS, 1600),
+    // A business's statement that isn't a question: they are usually still talking.
+    statementSettleMs: num(env.STATEMENT_SETTLE_MS, 2500),
+    // Silence after they said "let me check": nudge once after this long.
+    nudgeAfterMs: num(env.NUDGE_AFTER_MS, 15000),
     // Real-call mode: only these caller numbers may make HoldPilot look up and call a real business.
     ownerNumbers: (env.OWNER_NUMBERS || '').split(',').map((s) => s.trim()).filter(Boolean),
     placesKey: env.GOOGLE_PLACES_API_KEY || '',

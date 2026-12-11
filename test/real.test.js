@@ -66,10 +66,23 @@ test('owner: "no" offers the next match instead of dialing the wrong place', asy
   await h.settle();
   h.intake.prompt('No.');
   await h.settle();
+  assert.match(h.intake.said().at(-1), /Is it the store that's wrong/, 'a bare no asks which part');
+  h.intake.prompt('The store.');
+  await h.settle();
   assert.match(h.intake.said().at(-1), /How about Riverside Dental Group at 400 Park Ave\?/);
   h.intake.prompt('Yes.');
   await h.settle();
   assert.equal(h.telephony.calls[0].to, '+12015550199');
+  await h.close();
+});
+
+test('owner: "no, wrong store" goes straight to the next match', async () => {
+  const h = await harness();
+  h.intake.prompt('Call Riverside Dental in Weehawken and move my cleaning to next week, under Alex Rivera.');
+  await h.settle();
+  h.intake.prompt('No, wrong store.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /How about Riverside Dental Group at 400 Park Ave\?/);
   await h.close();
 });
 
@@ -232,7 +245,7 @@ test('corrections update the request instead of being glued onto it, and nothing
   assert.match(said.at(-1), /to move their cleaning to next week/);
   h.intake.prompt('Ask them about Tuesday instead.');
   await h.settle();
-  assert.match(h.intake.said().at(-1), /^Okay\. I'll call Riverside Dental to ask them about Tuesday instead, and ring you when a person picks up\. Should I go ahead\?$/);
+  assert.match(h.intake.said().at(-1), /^Okay\. I'll call Riverside Dental to ask them about Tuesday instead, and call you back with what they say\. Should I go ahead\?$/);
   assert.equal(h.places.queries.length, 2, 'no new lookup when only the task changed');
   h.intake.prompt('Yes.');
   await h.settle();
@@ -251,7 +264,7 @@ test('adding the town after the read-back finds the same store and does not star
   await h.settle();
   const after = h.intake.said().slice(before);
   assert.equal(after.length, 1, 'one reply, no "one moment" and no second hours announcement');
-  assert.match(after[0], /^Okay\. I'll call T\.J\. Maxx to find out what time they close tonight, and ring you when a person picks up\. Should I go ahead\?$/);
+  assert.match(after[0], /^Okay\. I'll call T\.J\. Maxx to find out what time they close tonight, and call you back with what they say\. Should I go ahead\?$/);
   await h.close();
 });
 
@@ -414,5 +427,75 @@ test('texts are off unless SEND_SMS=1 (A2P not registered); the result still com
   assert.equal((h.telephony.sms || h.telephony.texts || []).length, 0, 'no text sent');
   assert.ok(h.telephony.calls.some((c) => c.to === OWNER), 'rung with the result');
   assert.ok(!job.transcript.some((l) => /texted/.test(l.text)), 'log does not claim a text was sent');
+  await h.close();
+});
+
+// ---- replay of the Manhattan Home Depot call (Dec 11, 1:20 PM) ----
+const HD_MIDTOWN = { id: 'hm', name: 'The Home Depot', address: '40 W 23rd St, New York', number: '+12129293199' };
+const HD_EAST = { id: 'he', name: 'The Home Depot', address: '410 E 61st St, New York', number: '+12122090500' };
+
+test('a price question defaults to "call you back with the answer", not ringing you in', async () => {
+  const h = await harness({ places: fakePlaces([HD_MIDTOWN, HD_EAST]) });
+  h.intake.prompt('Call the Home Depot in Manhattan and find out what their tallest pine tree for sale is and how much it costs.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /and call you back with what they say\. Is that right\?$/);
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.jobs.all()[0].prefer, 'report');
+  assert.equal(h.telephony.calls[0].to, HD_MIDTOWN.number);
+  await h.close();
+});
+
+test('asking to be put through keeps you on the line, even for a question', async () => {
+  const h = await harness({ places: fakePlaces([HD_MIDTOWN, HD_EAST]) });
+  h.intake.prompt('Call the Home Depot in Manhattan and ask if they have pine trees, and put me through when someone picks up.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /ring you when a person picks up/);
+  await h.close();
+});
+
+test('a "yes" to a read-back the caller talked over is not taken: it is read back again', async () => {
+  const h = await harness({ places: fakePlaces([HD_MIDTOWN, HD_EAST]) });
+  h.intake.prompt('Call the Home Depot in Manhattan and find out the price of their tallest pine tree.');
+  await h.settle();
+  const readBack = h.intake.said().at(-1);
+  h.intake.send({ type: 'interrupt', utteranceUntilInterrupt: '' });
+  h.intake.prompt('Just ask the questions.');
+  await h.settle();
+  assert.equal(h.telephony.calls.length, 0, 'no call yet: they never heard the read-back');
+  assert.match(h.intake.said().at(-1), /The Home Depot at 40 W 23rd St/);
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.telephony.calls[0].to, HD_MIDTOWN.number);
+  assert.ok(readBack);
+  await h.close();
+});
+
+test('a "yes" said over the last words of the read-back is fine', async () => {
+  const h = await harness({ places: fakePlaces([HD_MIDTOWN, HD_EAST]) });
+  h.intake.prompt('Call the Home Depot in Manhattan and find out the price of their tallest pine tree.');
+  await h.settle();
+  const readBack = h.intake.said().at(-1);
+  h.intake.send({ type: 'interrupt', utteranceUntilInterrupt: readBack.slice(0, -10) });
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.telephony.calls.length, 1);
+  await h.close();
+});
+
+test('goes quiet after "let me look": HoldPilot checks in once, not repeatedly', async () => {
+  const h = await harness({ llm: { ...quietLlm, summarizeCall: async () => null }, env: { NUDGE_AFTER_MS: '60' } });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'get the price of the tallest pine tree', name: 'my client', prefer: 'report', business: { ...HD_EAST, real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Home Depot, I'm the store assistant. How can I help?");
+  await h.settle();
+  leg.prompt('I found several pine trees.');
+  await h.settle(300);
+  const nudges = leg.said().filter((t) => /Are you still there\?/.test(t));
+  assert.equal(nudges.length, 1);
+  leg.ws.close();
+  await h.settle(100);
   await h.close();
 });

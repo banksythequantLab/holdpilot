@@ -29,12 +29,15 @@ export function handleBusiness(socket, ctx) {
   // Collect fragments until the rep pauses, then act on the whole turn.
   let buf = [];
   let bufTimer = null;
+  let nudgeTimer = null;
+  let nudges = 0;
   const queue = (text, then) => {
+    if (nudgeTimer) { clearTimeout(nudgeTimer); timers.delete(nudgeTimer); nudgeTimer = null; }
     buf.push(text);
     if (bufTimer) { clearTimeout(bufTimer); timers.delete(bufTimer); }
     const flush = () => { bufTimer = null; const joined = buf.join(' '); buf = []; then(joined); };
     if (!cfg.turnSettleMs) return flush();
-    const settle = /\?\s*$/.test(text) ? Math.min(300, cfg.turnSettleMs) : cfg.turnSettleMs;
+    const settle = /\?\s*$/.test(text) ? Math.min(300, cfg.turnSettleMs) : (phase === 'human' ? Math.max(cfg.turnSettleMs, cfg.statementSettleMs || 0) : cfg.turnSettleMs);
     bufTimer = later(flush, settle);
   };
 
@@ -185,7 +188,18 @@ export function handleBusiness(socket, ctx) {
       const action = await brain.decideHuman(job, text);
       if (ended || phase !== 'human') return;
       switch (action.type) {
-        case 'wait': return;
+        case 'wait':
+          // If they go quiet after "let me look", check in once rather than sit in silence forever.
+          if (cfg.nudgeAfterMs && nudges < 1) {
+            if (nudgeTimer) { clearTimeout(nudgeTimer); timers.delete(nudgeTimer); }
+            nudgeTimer = later(() => {
+              nudgeTimer = null;
+              if (ended || phase !== 'human') return;
+              nudges += 1;
+              say(`Are you still there? I'm just looking to ${forBusiness(job.summary)}.`);
+            }, cfg.nudgeAfterMs);
+          }
+          return;
         case 'say':
           // "How can I help?" arriving right after our opening was said over it, not a new question.
           if (Date.now() - openingAt < 8000 && /(how|can|may) (can |may )?I help|what can I do for you/i.test(text) && !/\?.*\?/.test(text)) return undefined;

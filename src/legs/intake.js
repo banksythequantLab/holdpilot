@@ -28,12 +28,18 @@ export function handleIntake(socket, ctx) {
   let realIntake = null;
 
   // Speech-to-text may cut one sentence into several pieces. Wait for a pause, then act once.
+  // Turns are handled one at a time, in order: a reply that arrives while the last one is still
+  // being worked out waits its turn instead of racing it.
+  let chain = Promise.resolve();
   const queue = (text) => {
     buf.push(text);
     if (bufTimer) clearTimeout(bufTimer);
-    const flush = () => { bufTimer = null; const whole = buf.join(' '); buf = []; onTurn(whole).catch((err) => log.error(err)); };
+    const flush = () => {
+      bufTimer = null; const whole = buf.join(' '); buf = [];
+      chain = chain.then(() => onTurn(whole)).catch((err) => log.error(err));
+    };
     if (!cfg.turnSettleMs) return flush();
-    bufTimer = setTimeout(flush, cfg.turnSettleMs);
+    bufTimer = setTimeout(flush, cfg.intakeSettleMs || cfg.turnSettleMs);
   };
 
   function readBack() {
@@ -191,7 +197,7 @@ export function handleIntake(socket, ctx) {
       }
       return;
     }
-    if (msg.type === 'interrupt') { log.info({ intakeInterrupted: msg.utteranceUntilInterrupt }, 'caller spoke over HoldPilot'); return; }
+    if (msg.type === 'interrupt') { log.info({ intakeInterrupted: msg.utteranceUntilInterrupt }, 'caller spoke over HoldPilot'); realIntake?.onInterrupt(msg.utteranceUntilInterrupt); return; }
     if (msg.type !== 'prompt' || !msg.last || state === 'closed') return;
     const text = (msg.voicePrompt || '').trim();
     if (text) queue(text);
