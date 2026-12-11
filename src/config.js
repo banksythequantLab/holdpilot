@@ -1,0 +1,43 @@
+// All settings come from the environment (.env). No secrets in code.
+export function loadConfig(env = process.env) {
+  const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
+  const holdpilotNumber = env.HOLDPILOT_NUMBER || '';
+  return {
+    port: num(env.PORT, 8080),
+    publicHost: (env.PUBLIC_HOST || `localhost:${num(env.PORT, 8080)}`).replace(/^\w+:\/\//, '').replace(/\/$/, ''),
+    accountSid: env.TWILIO_ACCOUNT_SID || '',
+    authToken: env.TWILIO_AUTH_TOKEN || '',
+    holdpilotNumber,
+    businessNumber: env.BUSINESS_NUMBER || '',
+    businessName: env.BUSINESS_NAME || 'Riverside Dental',
+    smsFrom: env.SMS_FROM || holdpilotNumber,
+    // Texts need A2P 10DLC registration for this number; off until that exists (SEND_SMS=1 to turn on).
+    sendSms: env.SEND_SMS === '1',
+    messagingServiceSid: env.TWILIO_MESSAGING_SERVICE_SID || '',
+    anthropicKey: env.ANTHROPIC_API_KEY || '',
+    llmModel: env.LLM_MODEL || 'claude-haiku-5-5',
+    llmTimeoutMs: num(env.LLM_TIMEOUT_MS, 2500),
+    maxHoldSeconds: num(env.MAX_HOLD_SECONDS, 300),
+    joinTimeoutSeconds: num(env.JOIN_TIMEOUT_SECONDS, 35),
+    maxJobsPerCallerPerHour: num(env.MAX_JOBS_PER_CALLER_PER_HOUR, 5),
+    mockHoldSeconds: num(env.MOCK_HOLD_SECONDS, 20),
+    mockHoldMusicUrl: env.MOCK_HOLD_MUSIC_URL || '',
+    validateTwilio: env.VALIDATE_TWILIO !== '0',
+    // Speech-to-text delivers one spoken turn in pieces; wait this long for the rest before answering.
+    turnSettleMs: num(env.TURN_SETTLE_MS, 1000),
+    // Real-call mode: only these caller numbers may make HoldPilot look up and call a real business.
+    ownerNumbers: (env.OWNER_NUMBERS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    placesKey: env.GOOGLE_PLACES_API_KEY || '',
+    // "lat,lng,radiusMeters" to favour nearby businesses in lookups.
+    placesBias: (env.PLACES_BIAS || '40.7695,-74.0204,40000').split(',').map(Number),
+    realMaxHoldSeconds: num(env.REAL_MAX_HOLD_SECONDS, 1800),
+    realCallsPerDay: num(env.REAL_CALLS_PER_DAY, 10),
+    // Ring the caller and read the result out loud (texts need A2P registration to arrive).
+    reportByCall: env.REPORT_BY_CALL !== '0',
+    // Rough speaking rate, used to let the last sentence finish before ending a session.
+    speechMsPerChar: num(env.SPEECH_MS_PER_CHAR, 65),
+  };
+}
+
+export const httpUrl = (cfg, path) => `https://${cfg.publicHost}${path}`;
+export const wsUrl = (cfg, path) => `wss://${cfg.publicHost}${path}`;

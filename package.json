@@ -1,0 +1,23 @@
+{
+  "name": "holdpilot",
+  "version": "0.1.0",
+  "description": "Voice agent that works the phone tree, waits on hold, and calls you back with a live human and a briefing.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/rules.test.js test/flow.test.js test/real.test.js",
+    "simulate": "node scripts/simulate.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@fastify/formbody": "^9.0.2",
+    "@fastify/websocket": "^11.3.8",
+    "fastify": "^5.12.8",
+    "twilio": "^6.4.0"
+  },
+  "devDependencies": {
+    "ws": "^8.23.1"
+  }
+}

@@ -1,0 +1,418 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import WebSocket from 'ws';
+import { buildApp } from '../src/server.js';
+import { loadConfig } from '../src/config.js';
+import { createFakeTelephony } from '../src/telephony.js';
+import { createJobStore } from '../src/jobs.js';
+import { createBrain } from '../src/brain/index.js';
+import { checkBusinessNumber } from '../src/safety.js';
+import { toE164 } from '../src/places.js';
+import { buildReceipt } from '../src/receipt.js';
+
+const OWNER = '+19175550142';
+const RIVERSIDE = { id: 'p1', name: 'Riverside Dental', address: '12 River Rd, Weehawken', number: '+12015550100' };
+const RIVERSIDE2 = { id: 'p2', name: 'Riverside Dental Group', address: '400 Park Ave, Hoboken', number: '+12015550199' };
+
+function fakePlaces(results) {
+  const queries = [];
+  return { queries, async search(q) { queries.push(q); return results; } };
+}
+
+async function harness({ env = {}, places = fakePlaces([RIVERSIDE, RIVERSIDE2]), llm = null, from = OWNER } = {}) {
+  const cfg = loadConfig({
+    PUBLIC_HOST: 'sim.local', HOLDPILOT_NUMBER: '+15550000001', BUSINESS_NUMBER: '+15550000002',
+    OWNER_NUMBERS: `${OWNER},+19175550199`, VALIDATE_TWILIO: '0', SPEECH_MS_PER_CHAR: '0', TURN_SETTLE_MS: '0', ...env,
+  });
+  cfg.finalizeBackupMs = 20;
+  const telephony = createFakeTelephony();
+  const jobs = createJobStore();
+  const brain = createBrain(cfg, { llm });
+  const app = await buildApp({ cfg, telephony, jobs, brain, places });
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const port = app.server.address().port;
+  const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+  const open = async (path) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+    const got = [];
+    ws.on('message', (m) => got.push(JSON.parse(m.toString())));
+    await new Promise((r) => ws.on('open', r));
+    return { ws, got, send: (m) => ws.send(JSON.stringify(m)), prompt: (t) => ws.send(JSON.stringify({ type: 'prompt', voicePrompt: t, last: true })), said: () => got.filter((m) => m.type === 'text').map((m) => m.token) };
+  };
+  const post = async (path, form = {}) => (await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', body: new URLSearchParams(form) })).text();
+  const intake = await open('/ws/intake');
+  intake.send({ type: 'setup', from });
+  return { app, cfg, telephony, jobs, places, settle, open, post, intake, close: async () => { intake.ws.close(); await app.close(); } };
+}
+
+test('owner: looks the business up, reads back name and address, dials the looked-up number', async () => {
+  const h = await harness();
+  h.intake.prompt("Call Riverside Dental in Weehawken and move my Thursday cleaning to next week. It's under Alex Rivera.");
+  await h.settle();
+  assert.equal(h.places.queries[0], 'Riverside Dental Weehawken');
+  assert.match(h.intake.said().at(-1), /I found Riverside Dental at 12 River Rd\. I'll call them for Alex Rivera to move their Thursday cleaning to next week/);
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.telephony.calls.length, 1);
+  assert.equal(h.telephony.calls[0].to, '+12015550100', 'dials the number from the lookup');
+  const job = h.jobs.all()[0];
+  assert.equal(job.business.real, true);
+  await h.close();
+});
+
+test('owner: "no" offers the next match instead of dialing the wrong place', async () => {
+  const h = await harness();
+  h.intake.prompt('Call Riverside Dental in Weehawken and move my cleaning to next week, under Alex Rivera.');
+  await h.settle();
+  h.intake.prompt('No.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /How about Riverside Dental Group at 400 Park Ave\?/);
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.telephony.calls[0].to, '+12015550199');
+  await h.close();
+});
+
+test('owner: asks which business when none was named', async () => {
+  const h = await harness();
+  h.intake.prompt('I need to move my cleaning to next week.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /Which business should I call/);
+  assert.equal(h.places.queries.length, 0);
+  await h.close();
+});
+
+test('non-owner: always the demo clinic, never a lookup or a real number', async () => {
+  const h = await harness({ from: '+13125550000' });
+  h.intake.prompt('Call Riverside Dental in Weehawken and move my cleaning to next week, under Pat Lee.');
+  await h.settle();
+  assert.equal(h.places.queries.length, 0, 'no lookup for strangers');
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.telephony.calls[0].to, '+15550000002', 'demo number only');
+  await h.close();
+});
+
+test('lookup results with unsafe numbers are skipped', async () => {
+  const h = await harness({ places: fakePlaces([{ ...RIVERSIDE, number: '+12019115555' }, { ...RIVERSIDE2, number: OWNER }]) });
+  h.intake.prompt('Call Riverside Dental in Weehawken and move my cleaning, under Alex Rivera.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /couldn't find a phone number/);
+  await h.close();
+});
+
+test('daily cap on real calls', async () => {
+  const h = await harness({ env: { REAL_CALLS_PER_DAY: '0' } });
+  h.intake.prompt('Call Riverside Dental in Weehawken and move my cleaning, under Alex Rivera.');
+  await h.settle();
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.telephony.calls.length, 0);
+  assert.match(h.intake.said().at(-1), /today's limit/);
+  await h.close();
+});
+
+test('safety rules for dialed numbers', () => {
+  const cfg = loadConfig({ HOLDPILOT_NUMBER: '+15550000001', BUSINESS_NUMBER: '+15550000002', OWNER_NUMBERS: OWNER });
+  assert.equal(checkBusinessNumber('+12015550100', cfg), null);
+  assert.match(checkBusinessNumber('+12019115555', cfg), /service/);
+  assert.match(checkBusinessNumber('+19885551234', cfg), /crisis/);
+  assert.match(checkBusinessNumber('+19005551234', cfg), /premium/);
+  assert.match(checkBusinessNumber(OWNER, cfg), /our own/);
+  assert.match(checkBusinessNumber('+442071234567', cfg), /not a US/);
+  assert.equal(toE164('+1 201-555-0100'), '+12015550100');
+  assert.equal(toE164('(201) 555-0100'), '+12015550100');
+});
+
+// ---- business leg in real mode ----
+async function realBusinessLeg(h, { prefer = 'bridge' } = {}) {
+  const job = h.jobs.create({ userNumber: OWNER, task: 'move my cleaning', summary: 'move their cleaning to next week', name: 'Alex Rivera', prefer, business: { ...RIVERSIDE, real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(30);
+  return { job, leg };
+}
+
+test('real call: a closed / voicemail message ends the call and says why', async () => {
+  const h = await harness();
+  const { job, leg } = await realBusinessLeg(h);
+  leg.prompt('Thank you for calling. Our office is currently closed. Please leave a message after the tone.');
+  await h.settle();
+  assert.equal(job.outcome.type, 'failed');
+  assert.match(job.outcome.reason, /closed or went to voicemail/);
+  assert.equal(leg.got.filter((m) => m.type === 'text').length, 0, 'never speaks into a voicemail');
+  leg.ws.close(); await h.close();
+});
+
+test('real call: speech menu answered by Claude\'s choice', async () => {
+  const llm = { chooseMenu: async () => ({ say: 'appointments' }), classifyLine: async () => null, decideHuman: async () => null, extractRequest: async () => null, summarizeTask: async () => null };
+  const h = await harness({ llm });
+  const { leg } = await realBusinessLeg(h);
+  leg.prompt('Please tell me briefly what you are calling about.');
+  await h.settle();
+  assert.deepEqual(leg.said(), ['appointments']);
+  leg.ws.close(); await h.close();
+});
+
+test('real call: Claude cannot override the identity rule', async () => {
+  // Claude (fake) wants to say a date of birth; the rules still bring the client in.
+  const llm = { decideHuman: async () => ({ type: 'say', text: 'It is January 1st 1980.' }), chooseMenu: async () => null, classifyLine: async () => null, extractRequest: async () => null, summarizeTask: async () => null };
+  const h = await harness({ llm });
+  const { job, leg } = await realBusinessLeg(h);
+  leg.prompt('Thanks for calling, this is Dana. How can I help?');
+  await h.settle();
+  leg.prompt("Sure, what's the patient's date of birth?");
+  await h.settle();
+  assert.ok(!leg.said().some((t) => /1980/.test(t)), 'never says an identity detail');
+  assert.equal(h.telephony.calls.at(-1).to, OWNER, 'rings the client instead');
+  assert.ok(job.needs.includes('date of birth'));
+  leg.ws.close(); await h.close();
+});
+
+test('real call: opening includes the transcription notice; receipt names the real business', async () => {
+  const h = await harness();
+  const { job, leg } = await realBusinessLeg(h);
+  leg.prompt('Thanks for holding, this is Dana. How can I help you?');
+  await h.settle();
+  assert.match(leg.said()[0], /^Hi Dana, I'm an AI assistant calling for Alex Rivera, to move the cleaning to next week\. The call is transcribed\.$/);
+  job.outcome = { type: 'callback', when: 'after 3 today' };
+  assert.match(buildReceipt(job, h.cfg), /Dana at Riverside Dental will call you back after 3 today/);
+  leg.ws.close(); await h.close();
+});
+
+test('owner: asks for the name before calling a real business', async () => {
+  const h = await harness();
+  h.intake.prompt("Call Domino's in Union City and cancel my order.");
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /What name is that under at Riverside Dental\?/);
+  h.intake.prompt('Alex Rivera.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /I'll call them for Alex Rivera to cancel their order/);
+  assert.equal(h.places.queries.length, 1, 'looked up once, not again after the name');
+  await h.close();
+});
+
+// ---- replay of the T.J. Maxx call (Dec 9) ----
+const TJ = { id: 't1', name: 'T.J. Maxx', address: '21 Mill Creek Dr, Secaucus', number: '+12018670200', hoursToday: '9:30 AM – 9:30 PM' };
+
+test('hours question: answered from the lookup, no name asked, no call unless wanted', async () => {
+  const h = await harness({ places: fakePlaces([TJ]) });
+  h.intake.prompt('Can you call TJ Maxx in Secaucus and find out what time they close tonight?');
+  await h.settle();
+  const said = h.intake.said();
+  assert.ok(!said.some((t) => /What name/.test(t)), 'no name needed for store hours');
+  assert.match(said.at(-1), /T\.J\. Maxx on 21 Mill Creek Dr is listed as open 9:30 AM – 9:30 PM today, according to Google\. Do you still want me to call them\?/);
+  h.intake.prompt('No.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /won't call/);
+  assert.equal(h.telephony.calls.length, 0);
+  await h.close();
+});
+
+test('"just give me the time" ends with the answer, no call', async () => {
+  const h = await harness({ places: fakePlaces([TJ]) });
+  h.intake.prompt('Call TJ Maxx in Secaucus and find out what time they close tonight.');
+  await h.settle();
+  h.intake.prompt('Just give me the time.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /open 9:30 AM – 9:30 PM today.*Goodbye/);
+  assert.equal(h.telephony.calls.length, 0);
+  await h.close();
+});
+
+test('corrections update the request instead of being glued onto it, and nothing repeats in full', async () => {
+  const h = await harness();
+  h.intake.prompt('Call Riverside Dental and move my cleaning to next week, under Alex Rivera.');
+  await h.settle();
+  h.intake.prompt('In Weehawken, New Jersey.');
+  await h.settle();
+  const said = h.intake.said();
+  assert.equal(h.places.queries.at(-1), 'Riverside Dental Weehawken, New Jersey', 'location added to the lookup');
+  assert.ok(said.every((t) => !/In Weehawken, New Jersey\./.test(t)), 'caller words never pasted into the plan');
+  assert.match(said.at(-1), /to move their cleaning to next week/);
+  h.intake.prompt('Ask them about Tuesday instead.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /^Okay\. I'll call Riverside Dental to ask them about Tuesday instead, and ring you when a person picks up\. Should I go ahead\?$/);
+  assert.equal(h.places.queries.length, 2, 'no new lookup when only the task changed');
+  h.intake.prompt('Yes.');
+  await h.settle();
+  assert.equal(h.telephony.calls.length, 1);
+  await h.close();
+});
+
+test('adding the town after the read-back finds the same store and does not start over', async () => {
+  const h = await harness({ places: fakePlaces([TJ]) });
+  h.intake.prompt('Call TJ Maxx in Secaucus and find out what time they close tonight.');
+  await h.settle();
+  h.intake.prompt('Yes.');
+  await h.settle();
+  const before = h.intake.said().length;
+  h.intake.prompt('In Secaucus, New Jersey.');
+  await h.settle();
+  const after = h.intake.said().slice(before);
+  assert.equal(after.length, 1, 'one reply, no "one moment" and no second hours announcement');
+  assert.match(after[0], /^Okay\. I'll call T\.J\. Maxx to find out what time they close tonight, and ring you when a person picks up\. Should I go ahead\?$/);
+  await h.close();
+});
+
+// ---- replay of the T.J. Maxx coat call (Dec 9, 3:12 PM) ----
+test('associate answers "May I help you?": quick, uncuttable, Claude-written opening', async () => {
+  const llm = { openingLine: async () => "I'm an AI assistant calling for a customer. Do you have winter coats in stock?", decideHuman: async () => null, chooseMenu: async () => null, classifyLine: async () => null, extractRequest: async () => null, summarizeTask: async () => null };
+  const h = await harness({ llm, env: { TURN_SETTLE_MS: '1000' } });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'ask if they have winter coats', summary: 'ask if they have winter coats in stock', name: 'my client', prefer: 'bridge', business: { ...TJ, real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(50);
+  const t0 = Date.now();
+  leg.prompt('Thank you for calling TJ Maxx. May I help you?');
+  while (!leg.got.some((m) => m.type === 'text') && Date.now() - t0 < 2000) await h.settle(20);
+  const first = leg.got.find((m) => m.type === 'text');
+  assert.ok(Date.now() - t0 < 700, `answered in ${Date.now() - t0} ms, not after a long pause`);
+  assert.equal(first.token, "Hi, I'm an AI assistant calling for a customer. Do you have winter coats in stock? The call is transcribed.");
+  assert.equal(first.interruptible, false, 'a "Hello?" cannot cut the opening off');
+  assert.ok(!/my client|just ask/i.test(first.token));
+  leg.ws.close(); await h.close();
+});
+
+test('intake never says the exact same line twice in a row', async () => {
+  const h = await harness({ places: fakePlaces([TJ]) });
+  h.intake.prompt('Can you call TJ Maxx in Secaucus and ask if they have winter coats?');
+  await h.settle();
+  h.intake.prompt('Just ask them if there are coats in stock.');
+  await h.settle();
+  h.intake.prompt('Just ask them if there are coats in stock.');
+  await h.settle();
+  const said = h.intake.said();
+  for (let i = 1; i < said.length; i += 1) assert.notEqual(said[i], said[i - 1], `repeated: ${said[i]}`);
+  assert.ok(!said.some((t) => /to just ask/i.test(t)), 'no "just ask them" in the plan');
+  await h.close();
+});
+
+// ---- replay of the Home Depot tree call (Dec 10, 2:48 PM) ----
+test('"don\'t hand it back to me, just ask" switches to calling back with the answer', async () => {
+  const llm = { updateRequest: async (cur, reply) => (/^(do it|yes)/i.test(reply) ? { ...cur, intent: 'yes' } : { ...cur, intent: 'change', callback: true }), extractRequest: async () => ({ business: 'Home Depot', location: '', task: 'find out what their tallest tree is and how much it costs', name: '', callback: false }), decideHuman: async () => null, chooseMenu: async () => null, classifyLine: async () => null, summarizeTask: async () => null };
+  const HD = { id: 'h1', name: 'The Home Depot', address: '1055 Paterson Plank Rd, Secaucus', number: '+12012711200' };
+  const h = await harness({ llm, places: fakePlaces([HD]) });
+  h.intake.prompt('Can you please call Home Depot and find out what their tallest tree is and how much it costs?');
+  await h.settle();
+  h.intake.prompt("I don't need you to hand it back to me when the person picks up. Just ask the size and price.");
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /and call you back with what they say\. Should I go ahead\?$/);
+  h.intake.prompt('Do it.');
+  await h.settle();
+  assert.match(h.intake.said().at(-1), /I'll call you back with what they say/);
+  assert.equal(h.jobs.all()[0].prefer, 'report');
+  await h.close();
+});
+
+test('an answer from the business is read back to the caller by phone', async () => {
+  const llm = { decideHuman: async () => ({ type: 'done', answer: 'The tallest tree is the 9 foot Grand Duchess balsam fir for $549.' }), openingLine: async () => "I'm an AI assistant calling for a customer. What is your tallest tree, and how much does it cost?", chooseMenu: async () => null, classifyLine: async () => null, extractRequest: async () => null, summarizeTask: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'tallest tree and price', summary: 'find out what their tallest tree is and how much it costs', name: 'my client', prefer: 'callback', business: { id: 'h1', name: 'The Home Depot', address: '1055 Paterson Plank Rd', number: '+12012711200', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Thank you for calling the Secaucus Home Depot. I'm the store assistant. How can I help?");
+  await h.settle();
+  leg.prompt('How can I help?');
+  await h.settle();
+  assert.equal(leg.said().filter((t) => /AI assistant/.test(t)).length, 1, 'introduces itself once');
+  leg.prompt('The tallest option is the 9 foot Grand Duchess balsam fir for $549.');
+  await h.settle();
+  leg.ws.close();
+  await h.settle(150);
+  const report = h.telephony.calls.find((c) => c.to === OWNER);
+  assert.ok(report, 'the caller is rung with the result');
+  assert.match(report.twiml, /HoldPilot here, about your call to The Home Depot\. The tallest tree is the 9 foot Grand Duchess balsam fir for \$549\./);
+  assert.match(report.twiml, /Again:/);
+  await h.close();
+});
+
+// ---- replay of the Lowe's tree call (Dec 10, 5:08 PM) ----
+const LOWES = { id: 'l1', name: "Lowe's Home Improvement", address: 'North Bergen', number: '+12013921230', real: true };
+function lowesJob(h) {
+  return h.jobs.create({ userNumber: OWNER, task: 'tallest pine tree and price', summary: 'get the price of their tallest pine tree', name: 'Alex', prefer: 'report', business: LOWES });
+}
+const quietLlm = { decideHuman: async () => null, openingLine: async () => null, chooseMenu: async () => null, classifyLine: async () => null, extractRequest: async () => null, summarizeTask: async () => null };
+
+test('report mode: product questions are answered by HoldPilot, never a callback request or a transfer', async () => {
+  const llm = { ...quietLlm, summarizeCall: async () => "Lowe's automated assistant couldn't give a price without an item or model number." };
+  const h = await harness({ llm });
+  const job = lowesJob(h);
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Hi, I'm Lowe's virtual assistant. How can I help you today?");
+  await h.settle();
+  leg.prompt('Which size do you want, 6.5 or 7.5 feet? And do you want it pre-lit?');
+  await h.settle();
+  leg.prompt("I'm not able to look up prices without an item number or model number.");
+  await h.settle();
+  leg.ws.close();
+  await h.settle(150);
+  const all = leg.said().join(' | ');
+  assert.doesNotMatch(all, /call (them|you|him|her) back|can't join/i, 'never asks the store for a callback');
+  assert.ok(!h.telephony.calls.some((c) => /conference/i.test(c.twiml || '')), 'never bridges');
+  assert.match(all, /Any option is fine/);
+  const report = h.telephony.calls.find((c) => c.to === OWNER);
+  assert.ok(report, 'the caller is rung with what was learned');
+  assert.match(report.twiml, /couldn't give a price without an item or model number/);
+  assert.doesNotMatch(report.twiml, /No callback available/);
+  await h.close();
+});
+
+test('report mode: even if Claude says "bridge", HoldPilot ends and reports instead', async () => {
+  const llm = { ...quietLlm, decideHuman: async () => ({ type: 'bridge', needs: ['an answer to their question'] }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = lowesJob(h);
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt('Thanks for calling Lowe\'s, this is Pat. What can I do for you?');
+  await h.settle();
+  leg.prompt('Do you want the Fraser fir or the balsam?');
+  await h.settle();
+  leg.ws.close();
+  await h.settle(150);
+  assert.notEqual(h.jobs.get(job.id).outcome.type, 'bridged');
+  assert.doesNotMatch(leg.said().join(' '), /call (them|you) back/i);
+  await h.close();
+});
+
+test('report mode: a request for the account number ends the call and tells the caller what they need', async () => {
+  const llm = { ...quietLlm, summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = lowesJob(h);
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Lowe's, this is Pat, how can I help?");
+  await h.settle();
+  leg.prompt('I can help, I just need the account number first.');
+  await h.settle();
+  leg.ws.close();
+  await h.settle(150);
+  const report = h.telephony.calls.find((c) => c.to === OWNER);
+  assert.ok(report);
+  assert.match(report.twiml, /need account number from you/);
+  await h.close();
+});
+
+test('texts are off unless SEND_SMS=1 (A2P not registered); the result still comes by phone', async () => {
+  const llm = { decideHuman: async () => ({ type: 'done', answer: 'It is $89.98.' }), openingLine: async () => null, chooseMenu: async () => null, classifyLine: async () => null, extractRequest: async () => null, summarizeTask: async () => null, summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'get the price of the tallest tree', name: 'Alex', prefer: 'report', business: { id: 'h1', name: 'The Home Depot', address: 'Secaucus', number: '+12012711200', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt('Home Depot, how can I help?');
+  await h.settle();
+  leg.prompt('It is $89.98.');
+  await h.settle();
+  leg.ws.close();
+  await h.settle(150);
+  assert.equal((h.telephony.sms || h.telephony.texts || []).length, 0, 'no text sent');
+  assert.ok(h.telephony.calls.some((c) => c.to === OWNER), 'rung with the result');
+  assert.ok(!job.transcript.some((l) => /texted/.test(l.text)), 'log does not claim a text was sent');
+  await h.close();
+});
