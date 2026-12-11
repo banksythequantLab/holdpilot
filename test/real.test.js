@@ -536,3 +536,25 @@ test('one voice: the live calls and the read-out calls use the same Google voice
   assert.match(reportTwiml('It is $54.97.', cfg), /<Say voice="Google\.en-US-Chirp3-HD-Aoede" language="en-US">It is \$54\.97\.<\/Say>/);
   assert.match(userBriefTwiml(cfg, job), /voice="Google\.en-US-Chirp3-HD-Aoede"/);
 });
+
+// ---- replay of the Jersey City Home Depot call (Dec 11, 5:35 PM) ----
+test('every line to a business is said whole (never cut off by their next burst)', async () => {
+  const h = await harness({ llm: { ...quietLlm, summarizeCall: async () => null } });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'get the price of the tallest pine tree', name: 'my client', prefer: 'report', business: { id: 'jc', name: 'The Home Depot', address: 'Jersey City', number: '+12019636513', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Thank you for calling the Holland Tunnel Home Depot. I'm the store assistant.");
+  await h.settle();
+  leg.prompt('How can I help?');
+  await h.settle();
+  leg.prompt('Could you specify the type, size, or whether you are looking for a live or artificial tree?');
+  await h.settle();
+  const texts = leg.got.filter((m) => m.type === 'text');
+  assert.ok(texts.length >= 2);
+  assert.ok(texts.every((m) => m.interruptible === false), 'no line can be cut off');
+  assert.equal(h.jobs.get(job.id).botRep, true, 'recognised the store assistant as a phone bot');
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});

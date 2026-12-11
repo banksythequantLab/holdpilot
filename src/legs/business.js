@@ -44,11 +44,14 @@ export function handleBusiness(socket, ctx) {
     if (bufTimer) { clearTimeout(bufTimer); timers.delete(bufTimer); }
     const flush = () => { bufTimer = null; const joined = buf.join(' '); buf = []; then(joined); };
     if (!cfg.turnSettleMs) return flush();
-    const settle = /\?\s*$/.test(text) ? Math.min(300, cfg.turnSettleMs) : (phase === 'human' ? Math.max(cfg.turnSettleMs, cfg.statementSettleMs || 0) : cfg.turnSettleMs);
+    const statementWait = job?.botRep ? Math.max(cfg.statementSettleMs || 0, cfg.botStatementSettleMs || 0) : (cfg.statementSettleMs || 0);
+    const settle = /\?\s*$/.test(text) ? Math.min(300, cfg.turnSettleMs) : (phase === 'human' ? Math.max(cfg.turnSettleMs, statementWait) : cfg.turnSettleMs);
     bufTimer = later(flush, settle);
   };
 
-  const say = (text, { interruptible } = {}) => {
+  // Lines to a business are never cut off. Store phone assistants talk in bursts; with barge-in on,
+  // their next burst stopped HoldPilot before one word played, and they kept saying "I didn't hear anything".
+  const say = (text, { interruptible = false } = {}) => {
     lastSaid = text;
     saidAt = Date.now();
     saidUntil = saidAt + text.length * (cfg.speechMsPerChar || 0);
@@ -138,6 +141,8 @@ export function handleBusiness(socket, ctx) {
   async function onUtterance(text) {
     job.log(biz().name, text);
     log.info({ job: job.id, phase, heard: text }, 'business line');
+    // "I'm the store assistant" / "virtual assistant", heard at any point: a phone bot, not a person.
+    if (/\b(store|virtual|automated|digital|ai) assistant\b/i.test(text)) job.botRep = true;
 
     if (phase === 'menu' || phase === 'hold') {
       const speechMenu = R.isSpeechMenu(text);

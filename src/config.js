@@ -31,6 +31,8 @@ export function loadConfig(env = process.env) {
     intakeSettleMs: num(env.INTAKE_SETTLE_MS, 1600),
     // A business's statement that isn't a question: they are usually still talking.
     statementSettleMs: num(env.STATEMENT_SETTLE_MS, 2500),
+    // A store's phone assistant pauses ~7 s between pieces of one answer; wait it out unless it asks.
+    botStatementSettleMs: num(env.BOT_STATEMENT_SETTLE_MS, 9000),
     // Silence after they said "let me check": nudge once after this long.
     nudgeAfterMs: num(env.NUDGE_AFTER_MS, 15000),
     // Real-call mode: only these caller numbers may make HoldPilot look up and call a real business.

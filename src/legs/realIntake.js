@@ -31,7 +31,7 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
 
   const shortAddress = (a) => (a || '').split(',')[0];
   const lookupFor = (r) => [r.business, r.location].filter(Boolean).join(' ');
-  const tidy = (task) => (task || '').replace(/^just\s+/i, '').replace(/\bask (them|you) (if|whether)\b/i, 'ask $2');
+  const tidy = (task) => (task || '').replace(/^just\s+/i, '').replace(/^(quote|price) (the|their) price/i, 'get $2 price').replace(/^quote\b/i, 'get').replace(/\bask (them|you) (if|whether)\b/i, 'ask $2');
 
   async function lookUp() {
     if (!found) say('One moment while I look that up.');
