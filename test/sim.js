@@ -8,7 +8,7 @@ import { loadConfig } from '../src/config.js';
 import { createFakeTelephony } from '../src/telephony.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const says = (xml) => [...xml.matchAll(/<Say>([^<]*)<\/Say>/g)].map((m) => m[1].replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
+const says = (xml) => [...xml.matchAll(/<Say[^>]*>([^<]*)<\/Say>/g)].map((m) => m[1].replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
 const attr = (xml, name) => (new RegExp(`${name}="([^"]*)"`).exec(xml) || [])[1]?.replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
 function leg(url) {

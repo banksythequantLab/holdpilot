@@ -4,6 +4,12 @@ import { httpUrl, wsUrl } from './config.js';
 const { VoiceResponse } = twilio.twiml;
 const q = (job) => `job=${job.id}&t=${job.token}`;
 
+// HoldPilot uses one voice everywhere: the same Google voice on its live calls (ConversationRelay)
+// and on the calls where it only reads something out (<Say>), so the caller hears one assistant.
+// ConversationRelay names it "en-US-Chirp3-HD-Aoede"; <Say> wants the provider prefix.
+const relayVoice = (cfg) => (cfg.voice ? { ttsProvider: 'Google', voice: cfg.voice } : {});
+const sayVoice = (cfg) => (cfg.voice ? { voice: `Google.${cfg.voice}`, language: 'en-US' } : {});
+
 // Caller dials HoldPilot.
 export function intakeTwiml(cfg, { real = false } = {}) {
   const r = new VoiceResponse();
@@ -13,6 +19,7 @@ export function intakeTwiml(cfg, { real = false } = {}) {
       ? 'Hi, this is HoldPilot. Which business should I call, and what do you need from them?'
       : `Hi, this is HoldPilot, an AI assistant. I can call ${cfg.businessName} for you, wait on hold, and ring you back when a person picks up. What do you need, and what name is it under?`,
     interruptible: 'any',
+    ...relayVoice(cfg),
   });
   return r.toString();
 }
@@ -24,6 +31,7 @@ export function businessTwiml(cfg, job) {
     url: wsUrl(cfg, '/ws/business'),
     interruptible: 'any',
     dtmfDetection: true,
+    ...relayVoice(cfg),
   });
   relay.parameter({ name: 'jobId', value: job.id });
   relay.parameter({ name: 'token', value: job.token });
@@ -34,7 +42,7 @@ export function businessTwiml(cfg, job) {
 export function userBriefTwiml(cfg, job) {
   const r = new VoiceResponse();
   const g = r.gather({ numDigits: 1, timeout: 8, action: httpUrl(cfg, `/voice/user-join?${q(job)}`) });
-  g.say(`${job.briefing} Press 1 to join the call now.`);
+  g.say(sayVoice(cfg), `${job.briefing} Press 1 to join the call now.`);
   r.redirect(httpUrl(cfg, `/voice/user-declined?${q(job)}`));
   return r.toString();
 }
@@ -46,20 +54,21 @@ export function conferenceTwiml(job) {
 }
 
 // HoldPilot rings the caller back and reads out the result (twice, slowly enough to note down).
-export function reportTwiml(text) {
+export function reportTwiml(text, cfg = {}) {
   const r = new VoiceResponse();
+  const v = sayVoice(cfg);
   r.pause({ length: 1 });
-  r.say(text);
+  r.say(v, text);
   r.pause({ length: 1 });
-  r.say(`Again: ${text}`);
-  r.say('Goodbye.');
+  r.say(v, `Again: ${text}`);
+  r.say(v, 'Goodbye.');
   r.hangup();
   return r.toString();
 }
 
-export function sayAndHangup(text) {
+export function sayAndHangup(text, cfg = {}) {
   const r = new VoiceResponse();
-  if (text) r.say(text);
+  if (text) r.say(sayVoice(cfg), text);
   r.hangup();
   return r.toString();
 }

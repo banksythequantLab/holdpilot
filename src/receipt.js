@@ -65,7 +65,7 @@ export async function finalize(job, ctx) {
   if (ctx.cfg.reportByCall && job.outcome.type !== 'bridged') {
     const spoken = buildSpokenReport(job, ctx.cfg);
     try {
-      await ctx.telephony.placeCall({ to: job.userNumber, twiml: reportTwiml(spoken), timeout: ctx.cfg.joinTimeoutSeconds });
+      await ctx.telephony.placeCall({ to: job.userNumber, twiml: reportTwiml(spoken, ctx.cfg), timeout: ctx.cfg.joinTimeoutSeconds });
       job.log('system', `Calling you with the result: ${spoken}`);
     } catch (err) {
       job.log('system', `Result call failed: ${err.message}`);

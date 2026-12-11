@@ -62,7 +62,7 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
 
   // ----- user calls HoldPilot -----
   app.post('/voice/intake', async (req, reply) => xml(reply, T.intakeTwiml(cfg, { real: isOwner(req.body?.From, cfg) })));
-  app.post('/voice/intake-done', async (req, reply) => xml(reply, T.sayAndHangup()));
+  app.post('/voice/intake-done', async (req, reply) => xml(reply, T.sayAndHangup('', cfg)));
   app.get('/ws/intake', { websocket: true }, (socket, req) => { if (wsGuard(socket, req)) handleIntake(socket, ctx); });
 
   // ----- HoldPilot calls the business -----
@@ -76,7 +76,7 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
     }
     // Only a bridge keeps the business on the line; every other ending hangs up.
     if (job && reason === 'bridge') return xml(reply, T.conferenceTwiml(job));
-    return xml(reply, T.sayAndHangup());
+    return xml(reply, T.sayAndHangup('', cfg));
   });
   app.post('/voice/business-status', async (req, reply) => {
     const job = jobFrom(req);
@@ -94,17 +94,17 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
   // ----- HoldPilot rings the user back -----
   app.post('/voice/user-join', async (req, reply) => {
     const job = jobFrom(req);
-    if (!job) return xml(reply, T.sayAndHangup());
+    if (!job) return xml(reply, T.sayAndHangup('', cfg));
     if (req.body?.Digits === '1') {
       if (job.hooks.onUserJoined?.()) return xml(reply, T.conferenceTwiml(job));
-      return xml(reply, T.sayAndHangup("Sorry, the representative is no longer on the line. I'll text you what happened."));
+      return xml(reply, T.sayAndHangup(cfg.sendSms ? "Sorry, the representative is no longer on the line. I'll text you what happened." : "Sorry, the representative is no longer on the line. I'll call you back with what happened.", cfg));
     }
     job.hooks.onUserUnavailable?.();
-    return xml(reply, T.sayAndHangup("Okay. I'll ask them to call you back and text you the details."));
+    return xml(reply, T.sayAndHangup(cfg.sendSms ? "Okay. I'll ask them to call you back and text you the details." : "Okay. I'll ask them when they can call you back, and call you with the time.", cfg));
   });
   app.post('/voice/user-declined', async (req, reply) => {
     jobFrom(req)?.hooks.onUserUnavailable?.();
-    return xml(reply, T.sayAndHangup("I'll ask them to call you back and text you the details."));
+    return xml(reply, T.sayAndHangup(cfg.sendSms ? "I'll ask them to call you back and text you the details." : "I'll ask them when they can call you back, and call you with the time.", cfg));
   });
   app.post('/voice/user-status', async (req, reply) => {
     const job = jobFrom(req);

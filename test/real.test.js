@@ -526,3 +526,13 @@ test('store assistant offers the garden center: HoldPilot takes the transfer and
   assert.doesNotMatch(leg.said().join(' '), /my client/);
   await h.close();
 });
+
+test('one voice: the live calls and the read-out calls use the same Google voice', async () => {
+  const { intakeTwiml, businessTwiml, reportTwiml, userBriefTwiml } = await import('../src/twiml.js');
+  const cfg = loadConfig({ PUBLIC_HOST: 'sim.local' });
+  const job = { id: 'j1', token: 't', briefing: 'HoldPilot here.' };
+  assert.match(intakeTwiml(cfg, { real: true }), /ttsProvider="Google" voice="en-US-Chirp3-HD-Aoede"/);
+  assert.match(businessTwiml(cfg, job), /ttsProvider="Google" voice="en-US-Chirp3-HD-Aoede"/);
+  assert.match(reportTwiml('It is $54.97.', cfg), /<Say voice="Google\.en-US-Chirp3-HD-Aoede" language="en-US">It is \$54\.97\.<\/Say>/);
+  assert.match(userBriefTwiml(cfg, job), /voice="Google\.en-US-Chirp3-HD-Aoede"/);
+});

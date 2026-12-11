@@ -24,6 +24,8 @@ export function loadConfig(env = process.env) {
     mockHoldMusicUrl: env.MOCK_HOLD_MUSIC_URL || '',
     validateTwilio: env.VALIDATE_TWILIO !== '0',
     // Speech-to-text delivers one spoken turn in pieces; wait this long for the rest before answering.
+    // HoldPilot's one voice (Google Chirp3-HD). Empty = Twilio's defaults.
+    voice: env.HOLDPILOT_VOICE === undefined ? 'en-US-Chirp3-HD-Aoede' : env.HOLDPILOT_VOICE,
     turnSettleMs: num(env.TURN_SETTLE_MS, 1000),
     // Callers pause mid-thought ("I don't want a call back." ... "Just ask the questions."): wait a bit longer.
     intakeSettleMs: num(env.INTAKE_SETTLE_MS, 1600),
