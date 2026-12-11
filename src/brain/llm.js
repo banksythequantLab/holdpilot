@@ -15,6 +15,7 @@ ${RULES}
 Reply with ONLY a JSON object in one of these shapes:
 {"type":"wait"}                         the person is looking something up, put you on a brief hold, or is transferring you, or is reporting progress without the answer yet (e.g. "I found several options"), or made a statement that neither answers the task nor asks you anything (they are usually still talking)
 {"type":"say","text":"..."}             answer a simple question or restate the request, using only the facts given
+{"type":"transfer"}                     they offer to transfer you to a department or person who may know (accept it: someone there can answer)
 {"type":"bridge","needs":["..."]}       the client must join now; needs = what the business needs from them
 {"type":"ask_callback"}                 ask the business to call the client back instead
 {"type":"callback","when":"..."}        the business agreed to call back; when = their words for the time
@@ -148,7 +149,7 @@ Task: ${job.summary}`;
       try {
         const lines = job.transcript.filter((l) => l.who !== 'system').slice(-40).map((l) => `${l.who}: ${l.text}`).join('\n');
         const out = await ask(
-          `You report the result of a phone call to the person who asked for it. In at most two short sentences, say what ${job.business?.name || 'the business'} said that answers the task, with exact prices, sizes or times. If they did not answer it, say so plainly and why (for example: their automated assistant needed an item number). Report only what they said: do not add doubts, caveats or guesses they did not raise. Speak to the person as "you". No greeting.`,
+          `You report the result of a phone call to the person who asked for it. In at most two short sentences, say what ${job.business?.name || 'the business'} said that answers the task, with exact prices, sizes or times. If they did not answer it, say so plainly and why (for example: their automated assistant needed an item number). Report only what they said: do not add doubts, caveats, guesses or advice of your own. Speak to the person as "you". No greeting.`,
           `Task: ${job.summary}\n\nCall:\n${lines}`, 150, 6000);
         return out && out.length < 400 ? out : null;
       } catch {

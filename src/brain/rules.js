@@ -109,6 +109,8 @@ const CALLBACK = /call(ing)? (him|her|them|you|the patient|the customer) back|ca
 const FILLER = /^(sure|okay|ok|alright|of course|certainly|no problem)[,.!]?$|let me (check|look|pull|see)|one (moment|second)|just a (sec|second|moment|minute)|bear with me|pull(ing)? (that|it|them) up|checking/i;
 // Progress reports while they search ("I found several pine trees.") - the answer is still coming.
 const PROGRESS = /^(ok(ay)?,? )?(i|we)('ve| have)? (found|see|have|got) (several|a few|some|multiple|a couple|many|two|three|\d+)\b[^?]*\.?$|\b(searching|looking (that|it|for that) up|let me (find|search|pull))\b/i;
+// "Would you like me to connect you to the garden center?" - a person there may have the answer.
+const TRANSFER_OFFER = /\b(would you like|do you want|want) (me to )?(connect|transfer|put) you (through )?to\b|\b(i can|let me) (connect|transfer) you to\b/i;
 const BYE = /anything else|have a (good|great|nice)|good ?bye|\bbye\b|take care/i;
 const WAIT_REFUSED = /can'?t (wait|hold)|cannot (wait|hold)|don'?t have time|need to (go|take another)|other (callers|patients|customers) waiting/i;
 
@@ -125,6 +127,7 @@ export function decideHuman(job, text) {
   const when = whenFrom(t);
 
   if (CALLBACK.test(t) && when) return { type: 'callback', when };
+  if (TRANSFER_OFFER.test(t) && (job.transfers || 0) < 2) return { type: 'transfer', firm: true };
   if (job.prefer === 'report' && needs.length) {
     const personal = needs.filter((n) => n !== 'your choice of option' && n !== 'an answer to their question');
     if (personal.length) return { type: 'giveup', needs: personal };
@@ -134,7 +137,7 @@ export function decideHuman(job, text) {
   if (/\b(name|who is this for|who are you calling for)\b.*\?/i.test(t)) return { type: 'say', text: `The name is ${job.name}.` };
   if (/(phone|number).*\?|best number/i.test(t)) return { type: 'say', text: `The best number is ${spokenNumber(job.userNumber)}.` };
   if (/how (can|may) I help|what can I do for you|what (is|was) (this|that) (about|regarding)|sorry,? (could|can) you (say|repeat)/i.test(t) && !needs.length) {
-    return { type: 'say', text: `I'm calling on behalf of ${job.name}. They'd like to ${job.summary}.` };
+    return { type: 'say', text: job.name === 'my client' || !job.name ? `I'm an AI assistant calling for a customer. They'd like to ${String(job.summary || '').replace(/\btheir\b/gi, 'the')}.` : `I'm calling on behalf of ${job.name}. They'd like to ${job.summary}.` };
   }
   if (PROGRESS.test(t) && t.length < 90 && !/\$|\d+ ?(dollars|cents)/i.test(t)) return { type: 'wait', firm: true };
   if (FILLER.test(t) && t.length < 80) return { type: 'wait' };

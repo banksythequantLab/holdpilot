@@ -31,8 +31,15 @@ export function handleBusiness(socket, ctx) {
   let bufTimer = null;
   let nudgeTimer = null;
   let nudges = 0;
+  let unanswered = '';   // what they've said that we haven't replied to yet
+  let turnSeq = 0;
+  let saidAt = 0;
+  let saidUntil = 0;      // roughly when our last line finishes playing
+  let bufStartedAt = 0;   // when the turn being collected started
+  let unansweredSince = 0;
   const queue = (text, then) => {
     if (nudgeTimer) { clearTimeout(nudgeTimer); timers.delete(nudgeTimer); nudgeTimer = null; }
+    if (!buf.length) bufStartedAt = Date.now();
     buf.push(text);
     if (bufTimer) { clearTimeout(bufTimer); timers.delete(bufTimer); }
     const flush = () => { bufTimer = null; const joined = buf.join(' '); buf = []; then(joined); };
@@ -43,6 +50,8 @@ export function handleBusiness(socket, ctx) {
 
   const say = (text, { interruptible } = {}) => {
     lastSaid = text;
+    saidAt = Date.now();
+    saidUntil = saidAt + text.length * (cfg.speechMsPerChar || 0);
     const msg = { type: 'text', token: text, last: true };
     if (interruptible === false) msg.interruptible = false;
     send(msg);
@@ -185,8 +194,18 @@ export function handleBusiness(socket, ctx) {
       prevRepLine = lastRepLine;
       lastRepLine = text;
       job.repName = job.repName || R.repName(text);
-      const action = await brain.decideHuman(job, text);
-      if (ended || phase !== 'human') return;
+      // Decide on everything they've said since our last reply, and drop this decision if they
+      // say more while we're deciding: one reply to the whole turn, not one per piece.
+      if (!unanswered) unansweredSince = bufStartedAt || Date.now();
+      unanswered = unanswered ? `${unanswered} ${text}` : text;
+      const mySeq = ++turnSeq;
+      const heard = unanswered;
+      const action = await brain.decideHuman(job, heard);
+      if (ended || phase !== 'human' || mySeq !== turnSeq) return;
+      if (action.type !== 'wait') unanswered = '';
+      // They started this while our last line was still playing: it isn't a reply to it, and our
+      // line already covers the request. Let them answer it before we talk again.
+      if (action.type === 'say' && unansweredSince <= saidUntil && unansweredSince >= saidAt) return;
       switch (action.type) {
         case 'wait':
           // If they go quiet after "let me look", check in once rather than sit in silence forever.
@@ -210,6 +229,13 @@ export function handleBusiness(socket, ctx) {
             return job.prefer === 'callback' ? askCallback() : startBridge();
           }
           return say(action.text);
+        case 'transfer':
+          // Go with their transfer and wait for the next person like we waited on hold.
+          job.transfers = (job.transfers || 0) + 1;
+          job.log('system', 'Accepting their transfer.');
+          say('Yes, please. Thank you.');
+          job.repName = null;
+          return setPhase('hold');
         case 'bridge': addNeeds(action.needs || R.needsFrom(text)); return startBridge();
         case 'ask_callback': addNeeds(action.needs || R.needsFrom(text)); return askCallback();
         case 'callback': return confirmCallback(action.when);

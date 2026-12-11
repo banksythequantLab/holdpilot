@@ -499,3 +499,30 @@ test('goes quiet after "let me look": HoldPilot checks in once, not repeatedly',
   await h.settle(100);
   await h.close();
 });
+
+// ---- replay of the Paramus Home Depot call (Dec 11, 4:22 PM) ----
+test('store assistant offers the garden center: HoldPilot takes the transfer and asks the person there', async () => {
+  const llm = { ...quietLlm, summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'tallest live tree price', summary: 'find out how much their tallest live tree costs', name: 'my client', prefer: 'report', business: { id: 'hp', name: 'The Home Depot', address: 'Paramus', number: '+12012623344', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Thank you for calling the Paramus Home Depot. I'm the store assistant. How can I help?");
+  await h.settle();
+  leg.prompt("Fresh cut trees are sold on the store's lot while supplies last, and I can't see how many are left. Would you like me to connect you to the garden center to check?");
+  await h.settle();
+  assert.match(leg.said().at(-1), /^Yes, please/);
+  assert.equal(h.jobs.get(job.id).status, 'hold', 'waits for the next person like a hold');
+  leg.prompt('Garden center, this is Mike. How can I help?');
+  await h.settle();
+  assert.match(leg.said().at(-1), /^Hi Mike, I'm an AI assistant calling for a customer/, 'introduces itself to the new person');
+  leg.prompt('Our tallest Fraser fir on the lot is 9 feet, for $129.');
+  await h.settle();
+  leg.ws.close();
+  await h.settle(150);
+  const report = h.telephony.calls.find((c) => c.to === OWNER);
+  assert.match(report.twiml, /9 feet, for \$129/);
+  assert.doesNotMatch(leg.said().join(' '), /my client/);
+  await h.close();
+});
