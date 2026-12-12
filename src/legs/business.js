@@ -146,7 +146,10 @@ export function handleBusiness(socket, ctx) {
 
     if (phase === 'menu' || phase === 'hold') {
       const speechMenu = R.isSpeechMenu(text);
-      const kind = speechMenu ? 'menu' : await brain.classify(text, phase);
+      // After a transfer, recordings ("Thank you for calling", "Please wait while we transfer your call")
+      // play before anyone picks up. Only a real greeting ("How can I help?", "This is Pat") counts as a person.
+      const afterTransfer = phase === 'hold' && job.transfers > 0 && !R.looksHuman(text) && R.classify(text) !== 'closed';
+      const kind = speechMenu ? 'menu' : afterTransfer ? 'hold' : await brain.classify(text, phase);
       if (ended || (phase !== 'menu' && phase !== 'hold')) return;
       if (kind === 'closed') return fail(`${biz().name} is closed or went to voicemail ("${text.slice(0, 80)}")`);
       if (kind === 'menu') {
@@ -234,6 +237,12 @@ export function handleBusiness(socket, ctx) {
             return job.prefer === 'callback' ? askCallback() : startBridge();
           }
           return say(action.text);
+        case 'hold':
+          // "Please hold" / "let me transfer you": wait quietly for the next person, then introduce again.
+          job.log('system', 'They put the call on hold.');
+          if (nudgeTimer) { clearTimeout(nudgeTimer); timers.delete(nudgeTimer); nudgeTimer = null; }
+          job.repName = null;
+          return setPhase('hold');
         case 'transfer':
           // Go with their transfer and wait for the next person like we waited on hold.
           job.transfers = (job.transfers || 0) + 1;

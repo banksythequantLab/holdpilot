@@ -61,8 +61,12 @@ export function chooseOption(options, task, { allowFallback = false } = {}) {
   return human ? human.digit : null;
 }
 
-const HOLD = /introducing|try (it|one|them) today|did you know|be sure to|limited time|order online|our (new|premium)|may be (recorded|monitored)|please (hold|stay on the line|remain on the line|continue to hold)|your call is (very )?important|next available|all (of )?our .{0,30}(busy|helping|assisting)|estimated wait|in the order (it was|they were) received|thank you for (your patience|holding on)|may be (recorded|monitored)/i;
+const HOLD = /please wait while|transfer(ring)? (you|your call)|connecting you|introducing|try (it|one|them) today|did you know|be sure to|limited time|order online|our (new|premium)|may be (recorded|monitored)|please (hold|stay on the line|remain on the line|continue to hold)|your call is (very )?important|next available|all (of )?our .{0,30}(busy|helping|assisting)|estimated wait|in the order (it was|they were) received|thank you for (your patience|holding on)|may be (recorded|monitored)/i;
 const HUMAN = /\bthis is [A-Z]?\w+|\b\w+ speaking\b|how (can|may) I help|(may|can) I help|what can I do for you|how are you doing today|what can I do for you|thanks? (you )?for holding|who am I speaking|\bhello\?|are you there/i;
+
+// Someone who already picked up puts you on hold or transfers you.
+const HOLD_REQUEST = /\b(please (hold|wait while)|hold (on|please)|transfer(ring)? (you|your call)|connecting you( now)?|let me transfer|put you on (a brief )?hold)\b/i;
+export const looksHuman = (t) => HUMAN.test(String(t || ''));
 
 // What kind of thing just spoke on the business line?
 const CLOSED = /(office|we) (is|are) (now |currently )?closed|outside (of )?(our )?(normal |regular )?(business|office) hours|our (business |office )?hours are|leave (us )?a (message|voicemail)|after the (tone|beep)|mailbox is full|no longer in service|has been disconnected|not a working number/i;
@@ -128,6 +132,7 @@ export function decideHuman(job, text) {
 
   if (CALLBACK.test(t) && when) return { type: 'callback', when };
   if (TRANSFER_OFFER.test(t) && (job.transfers || 0) < 2) return { type: 'transfer', firm: true };
+  if (HOLD_REQUEST.test(t) && !/\?\s*$/.test(t)) return { type: 'hold', firm: true };
   if (job.prefer === 'report' && needs.length) {
     const personal = needs.filter((n) => n !== 'your choice of option' && n !== 'an answer to their question');
     if (personal.length) return { type: 'giveup', needs: personal };

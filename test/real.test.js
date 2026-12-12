@@ -580,3 +580,33 @@ test('"largest tree" answered with only a price: HoldPilot asks how big before h
   assert.notEqual(h.jobs.get(job.id).status, 'human');
   await h.close();
 });
+
+// ---- replay of the Clifton transfer (Dec 12, 4:41 PM) ----
+test('after a transfer, recordings are hold; "please hold" waits quietly; the person who answers hears the AI disclosure', async () => {
+  const llm = { ...quietLlm, classifyLine: async () => 'human', summarizeCall: async () => null };
+  const h = await harness({ llm, env: { NUDGE_AFTER_MS: '80' } });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'find out the cost of the largest live pine tree', name: 'my client', prefer: 'report', business: { id: 'cl', name: 'The Home Depot', address: 'Clifton', number: '+19734724600', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Thank you for calling the Clifton Home Depot. I'm the store assistant. How can I help?");
+  await h.settle();
+  leg.prompt('Would you like me to connect you to the garden center to check?');
+  await h.settle();
+  const before = leg.said().length;
+  leg.prompt('Thank thank you for calling.');
+  await h.settle();
+  leg.prompt('Please wait while we transfer your call to the');
+  await h.settle(200);
+  assert.equal(leg.said().length, before, 'says nothing to recordings, and no "are you still there?"');
+  leg.prompt('Thanks for calling Home Depot. How can I help you?');
+  await h.settle();
+  assert.match(leg.said().at(-1), /I'm an AI assistant calling for a customer/);
+  leg.prompt('Yes. Home Depot. Please hold.');
+  await h.settle(200);
+  assert.equal(h.jobs.get(job.id).status, 'hold', '"please hold" puts HoldPilot back on hold quietly');
+  assert.doesNotMatch(leg.said().at(-1), /still there/);
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
