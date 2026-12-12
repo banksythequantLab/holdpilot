@@ -10,6 +10,9 @@ export function createBrain(cfg, { llm, log } = {}) {
     usesLlm: Boolean(llm),
     rules,
     async decideHuman(job, utterance) {
+      return completeAnswer(job, utterance, await this.decideHumanRaw(job, utterance));
+    },
+    async decideHumanRaw(job, utterance) {
       const byRule = rules.decideHuman(job, utterance);
       const hard = ['bridge', 'ask_callback', 'callback', 'giveup'].includes(byRule.type) && !byRule.soft;
       if (!llm || hard || byRule.firm) return byRule;
@@ -88,4 +91,19 @@ export function createBrain(cfg, { llm, log } = {}) {
       return (llm && (await llm.summarizeTask(utterance))) || rules.summarizeTask(utterance);
     },
   };
+}
+
+// "The tallest / largest / biggest one": a price alone doesn't answer it. Before hanging up on a
+// price with no size, ask once what that one is.
+const SUPERLATIVE = /\b(tallest|largest|biggest|highest|longest|widest)\b/i;
+const HAS_SIZE = /\b\d+(\.\d+)?\s*(-|to)?\s*(\d+(\.\d+)?\s*)?(ft|foot|feet|footer|inch|inches|in\.|cm|meters?|m|gallon|gal|quart|lbs?|pounds?|oz)\b|\d+\s*'|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[- ](foot|feet|footer)\b/i;
+export function completeAnswer(job, utterance, action) {
+  if (action?.type !== 'done' || job.askedSize) return action;
+  const task = `${job.task || ''} ${job.summary || ''}`;
+  if (!SUPERLATIVE.test(task)) return action;
+  const said = (job.transcript || []).filter((l) => l.who !== 'HoldPilot' && l.who !== 'You' && l.who !== 'system').map((l) => l.text).join(' ');
+  if (HAS_SIZE.test(`${said} ${utterance} ${action.answer || ''}`)) return action;
+  job.askedSize = true;
+  const word = (task.match(SUPERLATIVE) || [])[1]?.toLowerCase() === 'tallest' ? 'tall' : 'big';
+  return { type: 'say', text: `Thanks. And how ${word} is that one?` };
 }

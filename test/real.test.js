@@ -558,3 +558,25 @@ test('every line to a business is said whole (never cut off by their next burst)
   await h.settle(100);
   await h.close();
 });
+
+// ---- replay of the Jersey City garden-center call (Dec 12, 3:35 PM) ----
+test('"largest tree" answered with only a price: HoldPilot asks how big before hanging up', async () => {
+  const llm = { ...quietLlm, decideHuman: async (job, t) => (/\d/.test(t) ? { type: 'done', answer: `It costs $${t.replace(/\D/g, '')}.` } : null), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'cost of largest live tree', summary: 'ask about the cost of their largest live tree', name: 'my client', prefer: 'report', business: { id: 'jc', name: 'The Home Depot', address: 'Jersey City', number: '+12019636513', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt('Thank you for choosing Home Depot garden center. How may I help you?');
+  await h.settle();
+  leg.prompt('169.');
+  await h.settle();
+  assert.match(leg.said().at(-1), /how big is that one\?/);
+  assert.equal(h.jobs.get(job.id).status, 'human', 'still on the line');
+  leg.prompt("That's the 8 foot Fraser fir.");
+  await h.settle();
+  leg.ws.close();
+  await h.settle(100);
+  assert.notEqual(h.jobs.get(job.id).status, 'human');
+  await h.close();
+});
