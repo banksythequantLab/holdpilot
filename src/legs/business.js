@@ -108,7 +108,7 @@ export function handleBusiness(socket, ctx) {
     const notice = job.business?.real ? ' The call is transcribed.' : '';
     const line = opening
       ? `${hi}, ${opening}${notice}`
-      : `${hi}, I'm an AI assistant calling for ${who}, to ${forBusiness(job.summary)}.${notice}`;
+      : `${hi}, quick question, I'm an AI assistant calling for ${who}. They'd like to ${forBusiness(job.summary)}.${notice}`;
     // Not interruptible: a "Hello?" from the other end must not cut it off after two words.
     say(line, { interruptible: false });
     openingAt = Date.now();

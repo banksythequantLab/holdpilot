@@ -8,7 +8,7 @@ import { createBrain } from './brain/index.js';
 import { createTelephony } from './telephony.js';
 import { createPlaces } from './places.js';
 import { isOwner } from './safety.js';
-import { finalize } from './receipt.js';
+import { finalize, placeReportCall } from './receipt.js';
 import * as T from './twiml.js';
 import { handleIntake } from './legs/intake.js';
 import { handleBusiness } from './legs/business.js';
@@ -110,6 +110,19 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
     const job = jobFrom(req);
     job?.log('system', `Your phone: ${req.body?.CallStatus || 'unknown'}${req.body?.CallDuration ? `, ${req.body.CallDuration}s` : ''}.`);
     job?.hooks.onUserUnavailable?.(); // no-op unless we are still waiting for the user
+    return reply.code(204).send();
+  });
+
+  // The result call: if your phone didn't pick up, try again a couple of minutes later (up to 3 tries).
+  app.post('/voice/report-status', async (req, reply) => {
+    const job = jobFrom(req);
+    const status = req.body?.CallStatus || 'unknown';
+    if (job) {
+      job.log('system', `Result call: ${status}${req.body?.CallDuration ? `, ${req.body.CallDuration}s` : ''}.`);
+      if (['no-answer', 'busy', 'failed'].includes(status) && (job.reportTries || 0) < cfg.reportTries) {
+        setTimeout(() => placeReportCall(ctx, job), cfg.reportRetryMs).unref?.();
+      }
+    }
     return reply.code(204).send();
   });
 

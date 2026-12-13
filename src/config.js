@@ -44,6 +44,9 @@ export function loadConfig(env = process.env) {
     realCallsPerDay: num(env.REAL_CALLS_PER_DAY, 10),
     // Ring the caller and read the result out loud (texts need A2P registration to arrive).
     reportByCall: env.REPORT_BY_CALL !== '0',
+    // A missed result call is retried this many times in all, this far apart.
+    reportTries: num(env.REPORT_TRIES, 3),
+    reportRetryMs: num(env.REPORT_RETRY_MS, 120000),
     // Rough speaking rate, used to let the last sentence finish before ending a session.
     speechMsPerChar: num(env.SPEECH_MS_PER_CHAR, 65),
   };

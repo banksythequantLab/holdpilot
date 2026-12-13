@@ -164,10 +164,10 @@ Task: ${job.summary}`;
     async openingLine(job) {
       try {
         const out = await ask(
-          `Write what an AI phone assistant says first to an employee who just answered the phone at ${job.business?.name || 'a business'}. Start with "I'm an AI assistant calling for ${job.name === 'my client' ? 'a customer' : job.name}", then ask for the task directly and plainly, as a question when it is one. At most 25 words. No greeting word (it is added separately), no "my client", no "just". Reply with the words only.`,
+          `Write what an AI phone assistant says first to an employee who just answered the phone at ${job.business?.name || 'a business'}. Start with exactly "quick question, I'm an AI assistant calling for ${job.name === 'my client' ? 'a customer' : job.name}." then ask for the task the way a friendly regular customer would, as one short question. At most 22 words in all. No greeting word (it is added separately), no "my client", no "just", no added details the task does not give. Reply with the words only.`,
           `Task: ${job.summary}`, 80, 6000);
         const line = out.replace(/^["']|["']$/g, '').trim();
-        return line.startsWith("I'm an AI assistant") && line.split(/\s+/).length <= 32 ? line : null;
+        return /^(quick question, )?I'm an AI assistant/i.test(line) && line.split(/\s+/).length <= 30 ? line : null;
       } catch {
         return null;
       }

@@ -1,5 +1,6 @@
 import { forUser } from './brain/rules.js';
 import { reportTwiml } from './twiml.js';
+import { httpUrl } from './config.js';
 
 // The text summary. Deterministic on purpose: a receipt should never be creative.
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s || '');
@@ -63,13 +64,24 @@ export async function finalize(job, ctx) {
   }
   // You were already put through to the business on a bridged call; otherwise ring you with the result.
   if (ctx.cfg.reportByCall && job.outcome.type !== 'bridged') {
-    const spoken = buildSpokenReport(job, ctx.cfg);
-    try {
-      await ctx.telephony.placeCall({ to: job.userNumber, twiml: reportTwiml(spoken, ctx.cfg), timeout: ctx.cfg.joinTimeoutSeconds });
-      job.log('system', `Calling you with the result: ${spoken}`);
-    } catch (err) {
-      job.log('system', `Result call failed: ${err.message}`);
-    }
+    job.spokenReport = buildSpokenReport(job, ctx.cfg);
+    await placeReportCall(ctx, job);
   }
   return job.receipt;
+}
+
+// Ring the caller with the result. A missed ring (no answer, busy) is retried by /voice/report-status.
+export async function placeReportCall(ctx, job) {
+  job.reportTries = (job.reportTries || 0) + 1;
+  try {
+    await ctx.telephony.placeCall({
+      to: job.userNumber,
+      twiml: reportTwiml(job.spokenReport, ctx.cfg),
+      timeout: ctx.cfg.joinTimeoutSeconds,
+      statusCallback: httpUrl(ctx.cfg, `/voice/report-status?job=${job.id}&t=${job.token}`),
+    });
+    job.log('system', job.reportTries === 1 ? `Calling you with the result: ${job.spokenReport}` : `Calling you again with the result (try ${job.reportTries}).`);
+  } catch (err) {
+    job.log('system', `Result call failed: ${err.message}`);
+  }
 }

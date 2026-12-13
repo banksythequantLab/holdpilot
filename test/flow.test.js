@@ -11,7 +11,7 @@ test('live bridge: menu, silent hold, disclosure, briefing, conference, receipt'
   const r = await runScenario({ userJoins: true });
   assert.equal(r.pressed, '2');
   assert.deepEqual(r.saidDuringHold, [], 'HoldPilot must not speak or press keys during hold');
-  assert.match(r.opening, /I'm an AI assistant calling for Alex Rivera, to move the Thursday dental cleaning to next week, afternoons\.$/);
+  assert.match(r.opening, /quick question, I'm an AI assistant calling for Alex Rivera. They'd like to move the Thursday dental cleaning to next week, afternoons\.$/);
   assert.equal(r.telephony.calls[0].to, '+15550000002', 'first call goes to the business');
   assert.equal(r.userCall.to, '+19175550142', 'second call goes back to the caller');
   assert.match(r.briefing, /Maria from Riverside Dental/);
@@ -143,7 +143,7 @@ test('rep greeting split across pieces: waits for the whole turn, then speaks on
   await h.settle(200);
   const spoken = h.got.filter((m) => m.type === 'text');
   assert.equal(spoken.length, 1, 'one opening, not a reply per fragment');
-  assert.match(spoken[0].token, /^Hi Maria, I'm an AI assistant calling for Alex Rivera, to /);
+  assert.match(spoken[0].token, /^Hi Maria, quick question, I'm an AI assistant calling for Alex Rivera. They'd like to /);
   assert.equal(h.telephony.calls.length, 0, 'did not ring the user just because the rep asked how to help');
   h.ws.close(); await h.app.close();
 });

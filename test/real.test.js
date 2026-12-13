@@ -187,7 +187,7 @@ test('real call: opening includes the transcription notice; receipt names the re
   const { job, leg } = await realBusinessLeg(h);
   leg.prompt('Thanks for holding, this is Dana. How can I help you?');
   await h.settle();
-  assert.match(leg.said()[0], /^Hi Dana, I'm an AI assistant calling for Alex Rivera, to move the cleaning to next week\. The call is transcribed\.$/);
+  assert.match(leg.said()[0], /^Hi Dana, quick question, I'm an AI assistant calling for Alex Rivera. They'd like to move the cleaning to next week\. The call is transcribed\.$/);
   job.outcome = { type: 'callback', when: 'after 3 today' };
   assert.match(buildReceipt(job, h.cfg), /Dana at Riverside Dental will call you back after 3 today/);
   leg.ws.close(); await h.close();
@@ -516,7 +516,7 @@ test('store assistant offers the garden center: HoldPilot takes the transfer and
   assert.equal(h.jobs.get(job.id).status, 'hold', 'waits for the next person like a hold');
   leg.prompt('Garden center, this is Mike. How can I help?');
   await h.settle();
-  assert.match(leg.said().at(-1), /^Hi Mike, I'm an AI assistant calling for a customer/, 'introduces itself to the new person');
+  assert.match(leg.said().at(-1), /^Hi Mike, quick question, I'm an AI assistant calling for a customer/, 'introduces itself to the new person');
   leg.prompt('Our tallest Fraser fir on the lot is 9 feet, for $129.');
   await h.settle();
   leg.ws.close();
@@ -608,5 +608,22 @@ test('after a transfer, recordings are hold; "please hold" waits quietly; the pe
   assert.doesNotMatch(leg.said().at(-1), /still there/);
   leg.ws.close();
   await h.settle(100);
+  await h.close();
+});
+
+test('a missed result call is tried again, up to 3 times in all', async () => {
+  const h = await harness({ env: { REPORT_RETRY_MS: '20' } });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'get the price', name: 'my client', prefer: 'report', business: { id: 'x', name: 'The Home Depot', address: 'Clifton', number: '+19734724600', real: true } });
+  job.outcome = { type: 'answer', answer: 'It is $169.' };
+  job.spokenReport = 'HoldPilot here. It is $169.';
+  const { placeReportCall } = await import('../src/receipt.js');
+  await placeReportCall({ cfg: h.cfg, telephony: h.telephony }, job);
+  for (let i = 0; i < 4; i++) {
+    await h.post(`/voice/report-status?job=${job.id}&t=${job.token}`, { CallStatus: 'no-answer' });
+    await h.settle(60);
+  }
+  const rings = h.telephony.calls.filter((c) => c.to === OWNER);
+  assert.equal(rings.length, 3);
+  await h.post(`/voice/report-status?job=${job.id}&t=${job.token}`, { CallStatus: 'completed' });
   await h.close();
 });

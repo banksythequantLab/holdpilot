@@ -18,32 +18,39 @@ Real businesses are only called for the owner's numbers (see *Real businesses* b
 
 ## What a real call looks like
 
-This call took place on December 11, 2026 (lightly trimmed):
+On December 12, 2026, HoldPilot made this call (trimmed). It went through a store's phone bot, took a transfer, and got the answer from a person in the garden center:
 
 ```
-You        Can you call Home Depot in Secaucus and find out the cost of their tallest pine tree?
-HoldPilot  I found The Home Depot at 1055 Paterson Plank Rd. I'll call them to find out the cost
-           of their tallest pine tree, and call you back with what they say. Is that right?
+You        Can you call Home Depot in Jersey City and find out the cost of their largest live tree?
+HoldPilot  I found The Home Depot at 180 12th St. I'll call them to ask about the cost of their
+           largest live tree, and call you back with what they say. Is that right?
 You        Yes.
-HoldPilot  On it. You can hang up.
            --- HoldPilot calls the store ---
-Store      Thank you for calling the Secaucus Home Depot. I'm the store assistant. How can I help?
-HoldPilot  Hi, I'm an AI assistant calling for a customer. Could you tell me the price of your
-           tallest pine tree? The call is transcribed.
-Store      I found several pine trees. ... They're only sold online, for home delivery. The tallest
-           option is the 7.5 foot Festive Pine LED artificial Christmas tree for $89.98.
-HoldPilot  Thank you, that is everything I needed. Goodbye.
+Store bot  Thank you for calling the Holland Tunnel Home Depot. I'm the store assistant.
+HoldPilot  Hi, I'm an AI assistant calling for a customer. What is the cost of your largest live
+           tree? The call is transcribed.
+Store bot  Fresh cut trees are sold on the store's lot... Would you like me to connect you to the
+           garden center to check?
+HoldPilot  Yes, please. Thank you.
+           --- transfer; HoldPilot waits quietly ---
+Garden     Thank you for choosing Home Depot. How may I help you?
+HoldPilot  Hi, I'm an AI assistant calling for a customer. What is the cost of your largest live tree?
+Garden     1 69.
+HoldPilot  Sorry, could you repeat that?
+Garden     169.
            --- HoldPilot calls you back ---
-HoldPilot  HoldPilot here, about your call to The Home Depot. The tallest option is the 7.5 foot
-           Festive Pine LED artificial Christmas tree for $89.98, sold online only for home delivery.
+HoldPilot  HoldPilot here, about your call to The Home Depot. The garden center said the largest
+           live tree costs $169.
 ```
+
+(Since this call, HoldPilot also asks "and how big is that one?" when a "largest" question gets only a price.)
 
 ## Three ways a call can end
 
-| You said | HoldPilot does |
+| You asked | HoldPilot does |
 |---|---|
-| Nothing special | When a person needs you (a choice, your date of birth, approval), it rings you, briefs you, and joins you to the call when you press 1. |
-| "Just get the answer" / "call me back with what they say" | Never puts you through and never asks the business to call you. It gets the answer and calls you with it. If the business needs something only you can give, it ends politely and tells you what they need. |
+| A question (a price, stock, hours, "do they have…") | Gets the answer and calls you back with it. It never puts you through and never asks the business to call you. If the business needs something only you can give, it ends politely and tells you what they need. |
+| Something that needs you (book, change, cancel), or "put me through" | When the person needs you (a choice, your date of birth, approval), it rings you, briefs you, and joins you to the call when you press 1. |
 | "Don't ring me, just get a callback" | Asks the business when they will call you back, and tells you the time. |
 
 ## How it uses Twilio
@@ -77,9 +84,15 @@ You ──call──▶ HoldPilot number ──▶ /voice/intake ──▶ ws /w
 
 ## The parts that were hard
 
+Every item here came from a real test call, and each has a test built from that call's transcript.
+
 - **Speech arrives in pieces.** A store's phone assistant says "I found several pine trees." and then, ten seconds later, the price. HoldPilot collects pieces until the speaker pauses, treats "let me look" or "I found several" as *still working*, and only then replies.
 - **Telling a person from a recording.** Promotions, "your call is important", hold music and closed-office messages are all speech. Rules catch the clear cases; Claude classifies the rest.
 - **Phone menus.** "Press 0 at any time to speak to an associate" is parsed alongside ordinary menus; spoken menus ("say *pharmacy*") are answered by voice; a menu that loops gets the operator option.
+- **Store phone bots.** They talk in bursts with long pauses. With barge-in on, their next burst cut HoldPilot off before a word played, and the bot kept saying "I didn't hear anything." Now HoldPilot's lines to a business are never cut off, and when it hears "I'm the store assistant" it waits out the pauses unless the bot asks something.
+- **Transfers.** "Would you like me to connect you to the garden center?" is usually the only way to a real answer, so HoldPilot says yes, waits through "please wait while we transfer your call" without talking to the recording, and introduces itself again, as an AI, to the person who answers.
+- **Never filling in for you.** Asked "live or artificial?", HoldPilot says either is fine and repeats what you want; it never adds details you didn't give. Result calls report only what the business said: no guesses, no advice.
+- **One voice.** Your call, the business call, and the call back all use the same Google voice (Chirp3-HD), so you hear one assistant.
 - **Saying it once.** HoldPilot never repeats a line word for word, introduces itself exactly once, and reads your request back in one short sentence.
 - **Never guessing about money or identity.** See below.
 
@@ -105,7 +118,7 @@ Callers listed in `OWNER_NUMBERS` can name any business:
 
 ```
 npm install
-npm test                    # 51 tests
+npm test                    # 63 tests
 npm run simulate            # a full demo call where you join, played in memory
 npm run simulate -- miss    # a call where you miss the ring
 ```
@@ -122,7 +135,9 @@ With real numbers:
 
 `ANTHROPIC_API_KEY` is optional; without it a rule-based brain runs the demo. Real businesses need it, plus `GOOGLE_PLACES_API_KEY`.
 
-**Texts:** US texting needs A2P 10DLC registration for your number. Texts are off by default (`SEND_SMS=0`), and results come by phone call. Set `SEND_SMS=1` once your number is registered.
+**Results by phone:** HoldPilot calls you with the result and says it twice. If you miss that call, it tries twice more, two minutes apart.
+
+**Texts:** US texting needs A2P 10DLC registration for your number. Texts are off by default (`SEND_SMS=0`). Set `SEND_SMS=1` once your number is registered.
 
 ## License
 
