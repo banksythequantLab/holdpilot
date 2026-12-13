@@ -627,3 +627,19 @@ test('a missed result call is tried again, up to 3 times in all', async () => {
   await h.post(`/voice/report-status?job=${job.id}&t=${job.token}`, { CallStatus: 'completed' });
   await h.close();
 });
+
+// ---- replay of the Secaucus call (Dec 13, 11:25 AM) ----
+test('the opening greets once, even when the written line starts its question with "Hi"', async () => {
+  const llm = { ...quietLlm, openingLine: async () => "quick question, I'm an AI assistant calling for a customer. Hi, do you happen to know how much your largest living pine tree costs?", summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'find out the cost of the largest living pine tree', name: 'my client', prefer: 'report', business: { id: 'se', name: 'The Home Depot', address: 'Secaucus', number: '+12012711200', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Thank you for calling the Secaucus Home Depot. I'm the store assistant. How can I help?");
+  await h.settle();
+  assert.equal(leg.said()[0], "Hi, quick question, I'm an AI assistant calling for a customer. do you happen to know how much your largest living pine tree costs? The call is transcribed.".replace('. do', '. Do'));
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});

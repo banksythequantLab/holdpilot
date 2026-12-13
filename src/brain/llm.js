@@ -86,7 +86,7 @@ export function createLlm(cfg, log = null) {
   const facts = (job) => `Business: ${job.business?.name || 'the business'}
 Client name: ${job.name === 'my client' ? 'not given; call them "a customer"' : job.name}
 Client callback number: ${job.userNumber}
-Client prefers: ${job.prefer === 'report' ? 'NOT to join and NOT to be called back by the business. HoldPilot only gathers the information and reports it back itself. Never ask for a callback or a transfer. If asked to choose between options (live or artificial, size, style, color), never pick one and never invent a preference the client did not state: say either is fine and repeat what the client wants, for example "Either is fine, I just need the tallest one you have and its price." If they cannot answer, reply done and put what they said in answer.' : job.prefer === 'callback' ? 'a callback from the business, not to join the call' : 'to join the call when needed'}
+Client prefers: ${job.prefer === 'report' ? 'NOT to join and NOT to be called back by the business. HoldPilot only gathers the information and reports it back itself. Never ask for a callback or a transfer. If asked to choose between options (live or artificial, size, style, color), never pick one and never invent a preference the client did not state: say either is fine and repeat what the client wants, for example "Either is fine, I am just looking for" and then the task in its own words (largest stays largest, tallest stays tallest). If they cannot answer, reply done and put what they said in answer.' : job.prefer === 'callback' ? 'a callback from the business, not to join the call' : 'to join the call when needed'}
 Task: ${job.summary}`;
 
   return {

@@ -106,8 +106,12 @@ export function handleBusiness(socket, ctx) {
     // between "how can I help" and our first word. Short and plain, because people hang up on
     // long robotic openings. Real businesses also hear that the call is transcribed.
     const notice = job.business?.real ? ' The call is transcribed.' : '';
-    const line = opening
-      ? `${hi}, ${opening}${notice}`
+    // The written line must not greet again ("..., I'm an AI assistant calling for a customer. Hi, do you...").
+    const clean = opening && opening
+      .replace(/([.!?]\s+)(?:hi|hello|hey)(?: there)?[,!.]?\s+(\w)/i, (_, p, c) => p + c.toUpperCase())
+      .replace(/^(?:hi|hello|hey)(?: there)?[,!.]?\s+/i, '');
+    const line = clean
+      ? `${hi}, ${clean}${notice}`
       : `${hi}, quick question, I'm an AI assistant calling for ${who}. They'd like to ${forBusiness(job.summary)}.${notice}`;
     // Not interruptible: a "Hello?" from the other end must not cut it off after two words.
     say(line, { interruptible: false });
