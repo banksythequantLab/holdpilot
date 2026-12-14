@@ -98,6 +98,10 @@ export function createBrain(cfg, { llm, log } = {}) {
 const SUPERLATIVE = /\b(tallest|largest|biggest|highest|longest|widest)\b/i;
 const HAS_SIZE = /\b\d+(\.\d+)?\s*(-|to)?\s*(\d+(\.\d+)?\s*)?(ft|foot|feet|footer|inch|inches|in\.|cm|meters?|m|gallon|gal|quart|lbs?|pounds?|oz)\b|\d+\s*'|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[- ](foot|feet|footer)\b/i;
 export function completeAnswer(job, utterance, action) {
+  // "Largest" asked, and they list sizes ("8 to 10 feet, or 10 to 12 feet?"): the request itself
+  // picks the biggest one listed, so name it instead of "either is fine" (bots need one detail).
+  const picked = pickLargestSize(job, utterance, action);
+  if (picked) return picked;
   // They asked us to pick ("Fraser fir, balsam fir, or potted?") and hadn't answered yet: never hang up
   // on a question. Say any option is fine and ask again (twice at most), then let it end.
   if ((action?.type === 'done' || action?.type === 'giveup') && job.prefer === 'report' && /\?\s*$/.test(String(utterance || ''))
@@ -113,4 +117,19 @@ export function completeAnswer(job, utterance, action) {
   job.askedSize = true;
   const word = (task.match(SUPERLATIVE) || [])[1]?.toLowerCase() === 'tallest' ? 'tall' : 'big';
   return { type: 'say', text: `Thanks. And how ${word} is that one?` };
+}
+
+const BIGGEST = /\b(tallest|largest|biggest|highest)\b/i;
+export function pickLargestSize(job, utterance, action) {
+  if (job.prefer !== 'report' || (job.sizePicks || 0) >= 2 || !['say', 'done', 'giveup'].includes(action?.type)) return null;
+  if (!BIGGEST.test(`${job.task || ''} ${job.summary || ''}`)) return null;
+  const t = String(utterance || '');
+  if (!/\?\s*$/.test(t) || /\$\s?\d/.test(t)) return null;
+  // "8 to 10 feet", "10-12 ft", "7 to 8 foot": take the range with the highest top number.
+  const ranges = [...t.matchAll(/\b(\d{1,2}(?:\.\d)?)\s*(?:to|-|–)\s*(\d{1,2}(?:\.\d)?)\s*(?:feet|foot|ft)?\b/gi)]
+    .map((m) => ({ lo: m[1], hi: m[2], top: Number(m[2]) })).filter((r) => r.top > 0 && r.top < 40);
+  if (!ranges.length) return null;
+  const best = ranges.sort((a, b) => b.top - a.top)[0];
+  job.sizePicks = (job.sizePicks || 0) + 1;
+  return { type: 'say', picked: true, text: `The biggest one, ${best.lo} to ${best.hi} feet, please. Any kind is fine.` };
 }

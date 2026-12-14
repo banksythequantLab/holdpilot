@@ -110,7 +110,7 @@ export function handleBusiness(socket, ctx) {
   // A store's phone bot rarely has the answer (trees on the lot aren't in its search), but it can
   // usually put us through to a person. Ask for one straight away, and don't argue with the bot.
   function viaPerson(action, heard) {
-    if (!job.botRep || ['transfer', 'hold', 'wait', 'bridge', 'callback', 'ask_callback'].includes(action.type)) return action;
+    if (!job.botRep || action.picked || ['transfer', 'hold', 'wait', 'bridge', 'callback', 'ask_callback'].includes(action.type)) return action;
     if (/\$\s?\d|\d+\s*(dollars|bucks)|\bfor \d{2,4}(\.\d\d)?\b/i.test(heard)) return action; // it gave a price
     if ((job.personAsks || 0) < 2) {
       job.personAsks = (job.personAsks || 0) + 1;

@@ -736,3 +736,12 @@ test("a store's phone bot: HoldPilot asks for the right department first, and th
   await h.settle(100);
   await h.close();
 });
+
+test('"largest" asked and the bot lists size ranges: HoldPilot names the biggest one', async () => {
+  const { pickLargestSize } = await import('../src/brain/index.js');
+  const job = { prefer: 'report', task: 'price of largest live tree', summary: 'find out how much their largest live Christmas tree costs' };
+  const r = pickLargestSize(job, 'For example, Fraser fir, 7 to 8 feet? 8 to 10 feet, or 10 to 12 feet? What size do you mean by the largest live tree?', { type: 'say', text: 'Either is fine.' });
+  assert.equal(r.text, 'The biggest one, 10 to 12 feet, please. Any kind is fine.');
+  assert.equal(pickLargestSize({ ...job, sizePicks: 2 }, 'Is it 8 to 10 feet?', { type: 'say' }), null, 'at most twice');
+  assert.equal(pickLargestSize({ ...job, summary: 'find out the price of their cheapest tree', task: 'cheapest' }, 'Is it 8 to 10 feet?', { type: 'say' }), null, 'only when the request says largest/tallest');
+});
