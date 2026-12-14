@@ -691,7 +691,7 @@ test('a "which kind?" question is answered ("any is fine"), never ended on', asy
   const leg = await h.open('/ws/business');
   leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
   await h.settle(40);
-  leg.prompt("Hi. I'm Lowe's virtual store assistant. What can I help you with today?");
+  leg.prompt("Hi, this is Sam at Lowe's. What can I help you with today?");
   await h.settle();
   leg.prompt('To price the tallest live tree we carry, what kind of live tree do you mean? Fresh cut, like Fraser fir or balsam fir, or a live potted tree?');
   await h.settle();
@@ -711,5 +711,28 @@ test('a typed request runs the same owner conversation and starts the call', asy
   assert.ok(r.job?.id);
   await h.settle(60);
   assert.equal(h.telephony.calls[0].to, '+12015550100');
+  await h.close();
+});
+
+test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
+  const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price of largest live tree', summary: 'find out how much their largest live tree costs', name: 'my client', prefer: 'report', business: { id: 'jl', name: "Lowe's", address: 'Jersey City', number: '+12012343170', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Thanks for calling the Jersey City Lowe's. Hi, I'm Lowe's virtual store assistant. What can I help you with today?");
+  await h.settle();
+  leg.prompt('I can help with product pricing. What item are you looking for?');
+  await h.settle();
+  assert.match(leg.said().at(-1), /^Could you connect me to the garden center, or a store associate, please\?$/);
+  leg.prompt('Sure. Connecting you now.');
+  await h.settle();
+  assert.equal(h.jobs.get(job.id).status, 'hold');
+  leg.prompt('Garden center, this is Dana. How can I help you?');
+  await h.settle();
+  assert.match(leg.said().at(-1), /^Hi Dana, quick question, I'm an AI assistant calling for a customer/);
+  leg.ws.close();
+  await h.settle(100);
   await h.close();
 });

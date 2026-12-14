@@ -4,6 +4,17 @@ import { finalize } from '../receipt.js';
 
 // HoldPilot's outbound call to the business.
 // Phases: menu -> hold -> human -> (bridging -> bridged | ask_callback) -> ended
+// Which part of a store is most likely to know.
+export function departmentFor(job) {
+  const t = `${job.task || ''} ${job.summary || ''}`.toLowerCase();
+  if (/tree|plant|garden|flower|mulch|soil|seed|wreath|poinsettia|shrub|grass/.test(t)) return 'the garden center';
+  if (/lumber|plywood|wood|board|stud/.test(t)) return 'the lumber department';
+  if (/paint|stain/.test(t)) return 'the paint department';
+  if (/appliance|fridge|refrigerator|washer|dryer|stove|oven|dishwasher/.test(t)) return 'appliances';
+  if (/pharmac|prescription/.test(t)) return 'the pharmacy';
+  return 'someone in the store who can check';
+}
+
 export function handleBusiness(socket, ctx) {
   const { cfg, jobs, brain, telephony, log } = ctx;
   const R = brain.rules;
@@ -96,6 +107,21 @@ export function handleBusiness(socket, ctx) {
     }, maxHold * 1000);
   }
 
+  // A store's phone bot rarely has the answer (trees on the lot aren't in its search), but it can
+  // usually put us through to a person. Ask for one straight away, and don't argue with the bot.
+  function viaPerson(action, heard) {
+    if (!job.botRep || ['transfer', 'hold', 'wait', 'bridge', 'callback', 'ask_callback'].includes(action.type)) return action;
+    if (/\$\s?\d|\d+\s*(dollars|bucks)|\b\d+(\.\d+)?\s*(ft|feet|foot)\b/i.test(heard)) return action; // it answered
+    if ((job.personAsks || 0) < 2) {
+      job.personAsks = (job.personAsks || 0) + 1;
+      return { type: 'say', text: `Could you connect me to ${departmentFor(job)}, or a store associate, please?` };
+    }
+    if (job.botSince && Date.now() - job.botSince > cfg.botGiveUpMs) {
+      return { type: 'done', answer: "Their phone assistant couldn't find it and didn't connect me to a person." };
+    }
+    return action;
+  }
+
   function toHuman(text) {
     setPhase('human');
     job.repName = R.repName(text) || job.repName;
@@ -146,7 +172,7 @@ export function handleBusiness(socket, ctx) {
     job.log(biz().name, text);
     log.info({ job: job.id, phase, heard: text }, 'business line');
     // "I'm the store assistant" / "virtual assistant", heard at any point: a phone bot, not a person.
-    if (/\b(store|virtual|automated|digital|ai) assistant\b/i.test(text)) job.botRep = true;
+    if (/\b(store|virtual|automated|digital|ai) assistant\b/i.test(text) && !job.botRep) { job.botRep = true; job.botSince = Date.now(); }
 
     if (phase === 'menu' || phase === 'hold') {
       const speechMenu = R.isSpeechMenu(text);
@@ -212,7 +238,7 @@ export function handleBusiness(socket, ctx) {
       unanswered = unanswered ? `${unanswered} ${text}` : text;
       const mySeq = ++turnSeq;
       const heard = unanswered;
-      const action = await brain.decideHuman(job, heard);
+      const action = viaPerson(await brain.decideHuman(job, heard), heard);
       if (ended || phase !== 'human' || mySeq !== turnSeq) return;
       if (action.type !== 'wait') unanswered = '';
       // They started this while our last line was still playing: it isn't a reply to it, and our
@@ -244,12 +270,14 @@ export function handleBusiness(socket, ctx) {
         case 'hold':
           // "Please hold" / "let me transfer you": wait quietly for the next person, then introduce again.
           job.log('system', 'They put the call on hold.');
+          if (job.botRep) { job.transfers = (job.transfers || 0) + 1; job.botRep = false; } // the bot is passing us on
           if (nudgeTimer) { clearTimeout(nudgeTimer); timers.delete(nudgeTimer); nudgeTimer = null; }
           job.repName = null;
           return setPhase('hold');
         case 'transfer':
           // Go with their transfer and wait for the next person like we waited on hold.
           job.transfers = (job.transfers || 0) + 1;
+          job.botRep = false;
           job.log('system', 'Accepting their transfer.');
           say('Yes, please. Thank you.');
           job.repName = null;
