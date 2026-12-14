@@ -701,3 +701,15 @@ test('a "which kind?" question is answered ("any is fine"), never ended on', asy
   await h.settle(100);
   await h.close();
 });
+
+test('a typed request runs the same owner conversation and starts the call', async () => {
+  const { runTextRequest } = await import('../src/localApi.js');
+  const h = await harness();
+  const r = await runTextRequest(h.app.ctx, { text: 'Call Riverside Dental in Weehawken and move my cleaning to next week, under Alex Rivera.', from: OWNER, confirm: true });
+  assert.match(r.said.join(' '), /I found Riverside Dental at 12 River Rd/);
+  assert.equal(r.state, 'done');
+  assert.ok(r.job?.id);
+  await h.settle(60);
+  assert.equal(h.telephony.calls[0].to, '+12015550100');
+  await h.close();
+});
