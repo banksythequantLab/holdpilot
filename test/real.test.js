@@ -355,7 +355,7 @@ test('report mode: product questions are answered by HoldPilot, never a callback
   const leg = await h.open('/ws/business');
   leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
   await h.settle(40);
-  leg.prompt("Hi, I'm Lowe's virtual assistant. How can I help you today?");
+  leg.prompt("Hi, this is Sam at Lowe's. How can I help you today?");
   await h.settle();
   leg.prompt('Which size do you want, 6.5 or 7.5 feet? And do you want it pre-lit?');
   await h.settle();
@@ -489,7 +489,7 @@ test('goes quiet after "let me look": HoldPilot checks in once, not repeatedly',
   const leg = await h.open('/ws/business');
   leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
   await h.settle(40);
-  leg.prompt("Home Depot, I'm the store assistant. How can I help?");
+  leg.prompt("Home Depot, this is Pat. How can I help?");
   await h.settle();
   leg.prompt('I found several pine trees.');
   await h.settle(300);

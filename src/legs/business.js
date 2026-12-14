@@ -111,10 +111,12 @@ export function handleBusiness(socket, ctx) {
   // usually put us through to a person. Ask for one straight away, and don't argue with the bot.
   function viaPerson(action, heard) {
     if (!job.botRep || ['transfer', 'hold', 'wait', 'bridge', 'callback', 'ask_callback'].includes(action.type)) return action;
-    if (/\$\s?\d|\d+\s*(dollars|bucks)|\b\d+(\.\d+)?\s*(ft|feet|foot)\b/i.test(heard)) return action; // it answered
+    if (/\$\s?\d|\d+\s*(dollars|bucks)|\bfor \d{2,4}(\.\d\d)?\b/i.test(heard)) return action; // it gave a price
     if ((job.personAsks || 0) < 2) {
       job.personAsks = (job.personAsks || 0) + 1;
-      return { type: 'say', text: `Could you connect me to ${departmentFor(job)}, or a store associate, please?` };
+      return { type: 'say', text: job.personAsks === 1
+        ? `Could you connect me to ${departmentFor(job)}, or a store associate, please?`
+        : `I'd like to speak with a person, please. Can you transfer me to ${departmentFor(job)}?` };
     }
     if (job.botSince && Date.now() - job.botSince > cfg.botGiveUpMs) {
       return { type: 'done', answer: "Their phone assistant couldn't find it and didn't connect me to a person." };
@@ -254,7 +256,7 @@ export function handleBusiness(socket, ctx) {
               if (ended || phase !== 'human') return;
               nudges += 1;
               say(`Are you still there? I'm just looking to ${forBusiness(job.summary)}.`);
-            }, cfg.nudgeAfterMs);
+            }, job.botRep ? Math.max(cfg.nudgeAfterMs, 30000) : cfg.nudgeAfterMs);
           }
           return;
         case 'say':
