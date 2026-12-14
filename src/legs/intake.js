@@ -167,6 +167,15 @@ export function handleIntake(socket, ctx) {
 
     if (msg.type === 'setup') {
       from = msg.from;
+      // A follow-up on HoldPilot's own result call: the caller is the person that job belongs to
+      // (checked by the job's token), and what they said to "anything else?" is their first turn.
+      const p = msg.customParameters || {};
+      let firstRequest = null;
+      if (p.afterJob) {
+        const prev = jobs.get(p.afterJob);
+        if (prev && prev.token === p.afterToken) { from = prev.userNumber; firstRequest = String(p.request || '').trim() || null; }
+      }
+      if (firstRequest) setTimeout(() => { if (state !== 'closed') queue(firstRequest); }, 0);
       real = isOwner(from, cfg);
       if (real) {
         realIntake = createRealIntake({

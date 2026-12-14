@@ -643,3 +643,42 @@ test('the opening greets once, even when the written line starts its question wi
   await h.settle(100);
   await h.close();
 });
+
+// ---- "Is there anything else I can do for you?" after the result ----
+test('the result call ends by offering more help; "no" says goodbye; a new request starts a new HoldPilot conversation', async () => {
+  const h = await harness();
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'get the price', name: 'my client', prefer: 'report', business: { id: 'x', name: "Lowe's", address: 'North Bergen', number: '+12016620932', real: true } });
+  job.spokenReport = 'HoldPilot here. It is $189.';
+  const { placeReportCall } = await import('../src/receipt.js');
+  await placeReportCall({ cfg: h.cfg, telephony: h.telephony }, job);
+  const twiml = h.telephony.calls.at(-1).twiml;
+  assert.match(twiml, /<Gather[^>]*input="speech"[^>]*action="https:\/\/sim\.local\/voice\/report-more\?job=/);
+  assert.match(twiml, /Is there anything else I can do for you\?<\/Say><\/Gather><Say[^>]*>Goodbye\.<\/Say><Hangup\/>/);
+
+  const no = await h.post(`/voice/report-more?job=${job.id}&t=${job.token}`, { SpeechResult: "No, that's all, thanks." });
+  assert.match(no, /Okay\. Goodbye\./);
+  assert.doesNotMatch(no, /ConversationRelay/);
+
+  const more = await h.post(`/voice/report-more?job=${job.id}&t=${job.token}`, { SpeechResult: 'Yes, call Riverside Dental in Weehawken and move my cleaning to next week, under Alex Rivera.' });
+  assert.match(more, /<ConversationRelay[^>]*url="wss:\/\/sim\.local\/ws\/intake"/);
+  assert.match(more, /<Parameter name="afterJob" value="[^"]+"\/>/);
+
+  // The follow-up conversation: Twilio's setup carries the parameters; HoldPilot's own number is "from".
+  const leg = await h.open('/ws/intake');
+  leg.send({ type: 'setup', from: '+15550000001', customParameters: { afterJob: job.id, afterToken: job.token, request: 'Call Riverside Dental in Weehawken and move my cleaning to next week, under Alex Rivera.' } });
+  await h.settle(150);
+  assert.match(leg.said().at(-1), /I found Riverside Dental at 12 River Rd/, 'treats the caller as the owner and handles the request');
+  leg.ws.close();
+  await h.close();
+});
+
+test('a follow-up with a wrong token is not trusted as the owner', async () => {
+  const h = await harness();
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'get the price', name: 'my client', prefer: 'report', business: { id: 'x', name: "Lowe's", address: 'North Bergen', number: '+12016620932', real: true } });
+  const leg = await h.open('/ws/intake');
+  leg.send({ type: 'setup', from: '+15550000999', customParameters: { afterJob: job.id, afterToken: 'wrong', request: 'Call Riverside Dental in Weehawken.' } });
+  await h.settle(150);
+  assert.doesNotMatch(leg.said().join(' '), /I found Riverside Dental/);
+  leg.ws.close();
+  await h.close();
+});

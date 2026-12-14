@@ -54,15 +54,36 @@ export function conferenceTwiml(job) {
 }
 
 // HoldPilot rings the caller back and reads out the result (twice, slowly enough to note down).
-export function reportTwiml(text, cfg = {}) {
+export function reportTwiml(text, cfg = {}, job = null) {
   const r = new VoiceResponse();
   const v = sayVoice(cfg);
   r.pause({ length: 1 });
   r.say(v, text);
   r.pause({ length: 1 });
   r.say(v, `Again: ${text}`);
+  // Then offer more help. No answer (or a voicemail) just gets a goodbye.
+  if (job && cfg.publicHost) {
+    const g = r.gather({ input: 'speech', speechTimeout: 'auto', timeout: 5, actionOnEmptyResult: false, action: httpUrl(cfg, `/voice/report-more?${q(job)}`) });
+    g.say(v, 'Is there anything else I can do for you?');
+  }
   r.say(v, 'Goodbye.');
   r.hangup();
+  return r.toString();
+}
+
+// "Anything else?" answered with a new request: start a new HoldPilot conversation on this call,
+// with what they just said as their first words.
+export function followUpTwiml(cfg, job, request) {
+  const r = new VoiceResponse();
+  const relay = r.connect({ action: httpUrl(cfg, '/voice/intake-done') }).conversationRelay({
+    url: wsUrl(cfg, '/ws/intake'),
+    welcomeGreeting: 'Sure.',
+    interruptible: 'any',
+    ...relayVoice(cfg),
+  });
+  relay.parameter({ name: 'afterJob', value: job.id });
+  relay.parameter({ name: 'afterToken', value: job.token });
+  relay.parameter({ name: 'request', value: request });
   return r.toString();
 }
 

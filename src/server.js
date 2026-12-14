@@ -126,6 +126,17 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
     return reply.code(204).send();
   });
 
+  // "Is there anything else I can do for you?" at the end of the result call.
+  app.post('/voice/report-more', async (req, reply) => {
+    const job = jobFrom(req);
+    const said = String(req.body?.SpeechResult || '').trim();
+    job?.log('system', `Anything else? You said: "${said}"`);
+    if (!job || !said || /^(no|nope|nah|that'?s (it|all)|nothing|i'?m (good|all set)|all set|we'?re good|no,? thanks?|no,? thank you|thanks?|thank you)\b/i.test(said)) {
+      return xml(reply, T.sayAndHangup('Okay. Goodbye.', cfg));
+    }
+    return xml(reply, T.followUpTwiml(cfg, job, said));
+  });
+
   // ----- mock clinic on the second number -----
   app.post('/mock/voice', async (req, reply) => xml(reply, T.mockMenuTwiml(cfg, Number(req.query.attempt) || 0)));
   app.post('/mock/menu', async (req, reply) => xml(reply, T.mockAfterMenuTwiml(cfg, req.body?.Digits)));

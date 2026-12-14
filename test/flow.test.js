@@ -42,7 +42,7 @@ test('caller asks for a callback up front: never put through, only rung back wit
   assert.equal(r.telephony.calls.length, 2, 'the business call, then the result call');
   const report = r.telephony.calls[1];
   assert.equal(report.to, '+19175550142');
-  assert.doesNotMatch(report.twiml, /<Gather|Conference/, 'a spoken report, never a bridge');
+  assert.doesNotMatch(report.twiml, /Press 1|<Dial|<Conference/, 'a spoken report, never a bridge');
   assert.match(report.twiml, /Maria at Riverside Dental will call you back between 2 and 3 this afternoon/);
   assert.doesNotMatch(r.opening, /ring/i, 'the request itself is clean');
   assert.equal(r.job.outcome.type, 'callback');

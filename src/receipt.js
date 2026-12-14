@@ -76,7 +76,7 @@ export async function placeReportCall(ctx, job) {
   try {
     await ctx.telephony.placeCall({
       to: job.userNumber,
-      twiml: reportTwiml(job.spokenReport, ctx.cfg),
+      twiml: reportTwiml(job.spokenReport, ctx.cfg, job),
       timeout: ctx.cfg.joinTimeoutSeconds,
       statusCallback: httpUrl(ctx.cfg, `/voice/report-status?job=${job.id}&t=${job.token}`),
     });
