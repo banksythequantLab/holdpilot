@@ -98,6 +98,13 @@ export function createBrain(cfg, { llm, log } = {}) {
 const SUPERLATIVE = /\b(tallest|largest|biggest|highest|longest|widest)\b/i;
 const HAS_SIZE = /\b\d+(\.\d+)?\s*(-|to)?\s*(\d+(\.\d+)?\s*)?(ft|foot|feet|footer|inch|inches|in\.|cm|meters?|m|gallon|gal|quart|lbs?|pounds?|oz)\b|\d+\s*'|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[- ](foot|feet|footer)\b/i;
 export function completeAnswer(job, utterance, action) {
+  // They asked us to pick ("Fraser fir, balsam fir, or potted?") and hadn't answered yet: never hang up
+  // on a question. Say any option is fine and ask again (twice at most), then let it end.
+  if ((action?.type === 'done' || action?.type === 'giveup') && job.prefer === 'report' && /\?\s*$/.test(String(utterance || ''))
+      && /\bor\b/i.test(utterance) && !/\$\s?\d|\d+\s*(dollars|bucks)/i.test(utterance) && (job.choiceNudges || 0) < 2) {
+    job.choiceNudges = (job.choiceNudges || 0) + 1;
+    return { type: 'say', text: rules.reportNudge(job) };
+  }
   if (action?.type !== 'done' || job.askedSize) return action;
   const task = `${job.task || ''} ${job.summary || ''}`;
   if (!SUPERLATIVE.test(task)) return action;

@@ -682,3 +682,22 @@ test('a follow-up with a wrong token is not trusted as the owner', async () => {
   leg.ws.close();
   await h.close();
 });
+
+// ---- replay of the Jersey City Lowe's call (Dec 14, 9:53 AM) ----
+test('a "which kind?" question is answered ("any is fine"), never ended on', async () => {
+  const llm = { ...quietLlm, decideHuman: async () => ({ type: 'done', answer: 'They did not give a price.' }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price', summary: 'find out how much their largest live tree costs', name: 'my client', prefer: 'report', business: { id: 'jl', name: "Lowe's", address: 'Jersey City', number: '+12012343170', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Hi. I'm Lowe's virtual store assistant. What can I help you with today?");
+  await h.settle();
+  leg.prompt('To price the tallest live tree we carry, what kind of live tree do you mean? Fresh cut, like Fraser fir or balsam fir, or a live potted tree?');
+  await h.settle();
+  assert.match(leg.said().at(-1), /^Any option is fine/);
+  assert.equal(h.jobs.get(job.id).status, 'human', 'still on the call');
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});

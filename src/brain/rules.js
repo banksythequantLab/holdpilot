@@ -119,7 +119,7 @@ const BYE = /anything else|have a (good|great|nice)|good ?bye|\bbye\b|take care/
 const WAIT_REFUSED = /can'?t (wait|hold)|cannot (wait|hold)|don'?t have time|need to (go|take another)|other (callers|patients|customers) waiting/i;
 
 // Report mode: answer a "which one?" question ourselves and restate what we need.
-function reportNudge(job) {
+export function reportNudge(job) {
   return `Any option is fine, whichever fits best. They'd just like to ${String(job.summary || '').replace(/\btheir\b/gi, 'the')}.`;
 }
 
