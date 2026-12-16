@@ -12,6 +12,7 @@ export function departmentFor(job) {
   if (/paint|stain/.test(t)) return 'the paint department';
   if (/appliance|fridge|refrigerator|washer|dryer|stove|oven|dishwasher/.test(t)) return 'appliances';
   if (/pharmac|prescription/.test(t)) return 'the pharmacy';
+  if (/cancel|refund|account|billing|contract|subscription|charge|invoice/.test(t)) return 'a customer service agent';
   return 'someone in the store who can check';
 }
 
@@ -110,12 +111,12 @@ export function handleBusiness(socket, ctx) {
   // A store's phone bot rarely has the answer (trees on the lot aren't in its search), but it can
   // usually put us through to a person. Ask for one straight away, and don't argue with the bot.
   function viaPerson(action, heard) {
-    if (!job.botRep || action.picked || ['transfer', 'hold', 'wait', 'bridge', 'callback', 'ask_callback'].includes(action.type)) return action;
+    if (!job.botRep || action.picked || action.facts || ['transfer', 'hold', 'wait', 'bridge', 'callback', 'ask_callback'].includes(action.type)) return action;
     if (/\$\s?\d|\d+\s*(dollars|bucks)|\bfor \d{2,4}(\.\d\d)?\b/i.test(heard)) return action; // it gave a price
     if ((job.personAsks || 0) < 2) {
       job.personAsks = (job.personAsks || 0) + 1;
       return { type: 'say', text: job.personAsks === 1
-        ? `Could you connect me to ${departmentFor(job)}, or a store associate, please?`
+        ? (departmentFor(job) === 'a customer service agent' ? 'Could you connect me to a customer service agent, please?' : `Could you connect me to ${departmentFor(job)}, or a store associate, please?`)
         : `I'd like to speak with a person, please. Can you transfer me to ${departmentFor(job)}?` };
     }
     if (job.botSince && Date.now() - job.botSince > cfg.botGiveUpMs) {
@@ -189,6 +190,11 @@ export function handleBusiness(socket, ctx) {
       return;
     }
     if ((phase === 'menu' || phase === 'hold') && R.isBareThanks(text)) return;
+    // A phone bot asking for the customer number before it lets us through: give it, if we have it.
+    if (phase === 'menu' || phase === 'hold') {
+      const fact = R.answerFromFacts(job, text);
+      if (fact) { say(fact.text); return; }
+    }
     if (phase === 'menu' || phase === 'hold') {
       const speechMenu = R.isSpeechMenu(text);
       // After a transfer, recordings ("Thank you for calling", "Please wait while we transfer your call")

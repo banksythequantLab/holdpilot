@@ -782,6 +782,29 @@ test('caller can\'t join, then the business transfers: HoldPilot waits quietly, 
   await h.close();
 });
 
+test('handle mode with facts: HoldPilot gives the customer number to the bot and the agent, and never rings the owner', async () => {
+  const llm = { ...quietLlm, updateRequest: async () => null, decideHuman: async () => ({ type: 'wait' }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const { runTextRequest } = await import('../src/localApi.js');
+  const r = await runTextRequest(h.app.ctx, { text: 'Call IONOS and confirm the cancellation of my contracts and ask for a refund, under Alex Rivera.', from: OWNER, confirm: true, handle: true, facts: { 'customer number': '314736537', 'cancellation request number': 'K-149402620-4' }, business: { name: 'IONOS customer service', number: '+12015550177' } });
+  assert.equal(r.job.prefer, 'report');
+  await h.settle(60);
+  const job = h.jobs.get(r.job.id);
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Welcome to IONOS. I'm your AI assistant. Before we start, I just need to confirm it's you. Please tell me your customer number to continue.");
+  await h.settle();
+  assert.equal(leg.said().at(-1), 'The customer number is 3 1 4 7 3 6 5 3 7.');
+  leg.prompt('Thanks. What is the cancellation request number?');
+  await h.settle(400);
+  assert.match(leg.said().join(' '), /cancellation request number is K dash 1 4 9 4 0 2 6 2 0 dash 4/);
+  assert.equal(h.telephony.calls.filter((c) => c.to === OWNER).length, 0, 'never rings the owner in');
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

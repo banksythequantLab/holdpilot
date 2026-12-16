@@ -129,6 +129,31 @@ export function reportNudge(job) {
   return `Any option is fine, whichever fits best. They'd just like to ${String(job.summary || '').replace(/\btheir\b/gi, 'the')}.`;
 }
 
+// Details the owner gave HoldPilot to share (customer number, a reference number, email).
+// Asked for one of those, HoldPilot answers with it; anything else (card, PIN, date of birth) it never has.
+const FACT_ASKS = [
+  [/\b(customer|account|client) (number|id|i\.?d\.?)\b/i, 'customer number'],
+  [/\b(cancell?ation|request|reference|case|ticket) (request )?(number|id)\b/i, 'cancellation request number'],
+  [/\be-?mail\b/i, 'email'],
+];
+export function spellOut(value) {
+  const v = String(value || '');
+  if (v.includes('@')) return v;
+  return v.split('').map((c) => (c === '-' ? 'dash' : c)).filter((c) => c.trim()).join(' ');
+}
+export function answerFromFacts(job, text) {
+  const facts = job.facts || {};
+  const t = normalize(text);
+  const said = (job.factsSaid ||= {});
+  const parts = [];
+  for (const [re, label] of FACT_ASKS) {
+    if (!facts[label] || !re.test(t) || (said[label] || 0) >= 2) continue;
+    said[label] = (said[label] || 0) + 1;
+    parts.push(`The ${label} is ${spellOut(facts[label])}.`);
+  }
+  return parts.length ? { type: 'say', text: parts.join(' '), facts: true } : null;
+}
+
 // Decide the next move once a human rep is on the line.
 // Returns { type: 'wait'|'say'|'bridge'|'ask_callback'|'callback'|'done', ... }
 export function decideHuman(job, text) {
@@ -136,6 +161,8 @@ export function decideHuman(job, text) {
   const needs = needsFrom(t);
   const when = whenFrom(t);
 
+  const fact = answerFromFacts(job, t);
+  if (fact) return fact;
   if (CALLBACK.test(t) && when) return { type: 'callback', when };
   if (TRANSFER_OFFER.test(t) && (job.transfers || 0) < 2) return { type: 'transfer', firm: true };
   if (HOLD_REQUEST.test(t) && !/\?\s*$/.test(t)) return { type: 'hold', firm: true };

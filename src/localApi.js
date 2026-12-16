@@ -9,7 +9,9 @@ import { startBusinessCall } from './legs/intake.js';
 // started a call, the job. With confirm: true, a read-back is answered "Yes." automatically.
 // With business: {name, number, address}, that number is called instead of a Places lookup
 // (for help lines Places doesn't list); the usual number safety check still applies.
-export async function runTextRequest(ctx, { text, from, confirm = false, replies = [], business }) {
+// With facts: {"customer number": "...", ...}, HoldPilot may say those when asked. With handle: true, it does
+// the whole task itself and calls back with the result, instead of ringing the owner in.
+export async function runTextRequest(ctx, { text, from, confirm = false, replies = [], business, facts, handle = false }) {
   const { cfg, brain, jobs, log } = ctx;
   let { places } = ctx;
   if (business?.number) {
@@ -25,7 +27,8 @@ export async function runTextRequest(ctx, { text, from, confirm = false, replies
     endWith: (t) => { said.push(t); ended = true; },
     startCall: (draft) => {
       if (jobs.realCallsToday() >= cfg.realCallsPerDay) { said.push("You've reached today's limit for real calls."); ended = true; return; }
-      job = jobs.create({ userNumber: from, ...draft });
+      job = jobs.create({ userNumber: from, ...draft, ...(handle ? { prefer: 'report' } : {}) });
+      if (facts) job.facts = { ...facts };
       job.log('You', `${draft.task} (typed)`);
       said.push('On it.');
       ended = true;
@@ -48,11 +51,11 @@ export async function buildLocalApi(ctx) {
 
   // POST /request {"text": "Call Home Depot in Clifton and ask ...", "confirm": true, "to": "+1..."}
   app.post('/request', async (req, reply) => {
-    const { text, confirm = false, replies = [], to, business } = req.body || {};
+    const { text, confirm = false, replies = [], to, business, facts, handle } = req.body || {};
     if (!text) return reply.code(400).send({ error: 'text is required' });
     const from = to || owner;
     if (!(cfg.ownerNumbers || []).includes(from)) return reply.code(400).send({ error: 'results can only go to an owner number' });
-    return runTextRequest(ctx, { text, from, confirm, replies, business });
+    return runTextRequest(ctx, { text, from, confirm, replies, business, facts, handle });
   });
 
   // GET /jobs/:id: the full transcript, no token needed from this machine.
