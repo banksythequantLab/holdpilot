@@ -726,6 +726,31 @@ test('a typed request with a given number calls that number, in bridge mode for 
   await h.close();
 });
 
+test('IONOS-style voice menu: spoken yes/no prompts get a bare "Yes.", and a recorded "Thank you." is not a person', async () => {
+  const llm = { ...quietLlm, classifyLine: async (t) => (/^thank you/i.test(t) ? 'human' : null), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'cancel the contract and request a refund', summary: 'cancel the contract and request a refund', name: 'Alex Rivera', prefer: 'bridge', business: { id: 'io', name: 'IONOS customer service', address: '', number: '+14844247392', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt('Welcome to iONOS. This conversation is being recorded. Please confirm with yes that you consent to the recording.');
+  await h.settle();
+  assert.equal(leg.said().at(-1), 'Yes.');
+  leg.prompt('Thank you.');
+  await h.settle();
+  assert.equal(leg.said().length, 1, 'no opening to a recording');
+  leg.prompt('Say yes if you are already an IONOS customer.');
+  await h.settle();
+  assert.equal(leg.said().at(-1), 'Yes.');
+  leg.prompt('Or say no if you are not currently an IONOS customer.');
+  await h.settle();
+  assert.equal(leg.said().length, 2, 'the "say no if" half gets no answer');
+  assert.ok(leg.said().every((l) => l === 'Yes.'));
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

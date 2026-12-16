@@ -66,6 +66,12 @@ const HUMAN = /\bthis is [A-Z]?\w+|\b\w+ speaking\b|how (can|may) I help|(may|ca
 
 // Someone who already picked up puts you on hold or transfers you.
 const HOLD_REQUEST = /\b(please (hold|wait while)|hold (on|please)|transfer(ring)? (you|your call)|connecting you( now)?|let me transfer|put you on (a brief )?hold)\b/i;
+// Voice menus that take only a spoken yes/no: "Say yes if you are already a customer",
+// "Please confirm with yes", "Please tell yes or no." A sentence back confuses them.
+const YES_NO_PROMPT = /\b(say|answer|confirm with|reply|respond with|please (say|tell)) yes\b|\byes or no\b/i;
+export const isYesNoPrompt = (t) => YES_NO_PROMPT.test(String(t || ''));
+// A recording's "Thank you." is not someone picking up.
+export const isBareThanks = (t) => /^(ok(ay)?[,.]? )?(thank you|thanks)( very much)?[.!]?$/i.test(String(t || '').trim());
 export const looksHuman = (t) => HUMAN.test(String(t || ''));
 
 // What kind of thing just spoke on the business line?

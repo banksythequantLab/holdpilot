@@ -176,6 +176,19 @@ export function handleBusiness(socket, ctx) {
     // "I'm the store assistant" / "virtual assistant", heard at any point: a phone bot, not a person.
     if (/\b(store|virtual|automated|digital|ai) assistant\b/i.test(text) && !job.botRep) { job.botRep = true; job.botSince = Date.now(); }
 
+    // A voice menu asking for a spoken yes/no: answer "Yes." and nothing else, in any phase.
+    // (The only ones we meet ask to consent to recording or whether you are already a customer.)
+    if (R.isYesNoPrompt(text) && !/\bsay no\b/i.test(text.replace(/yes or no/i, '')) && !((phase === 'human' || phase === 'greeting') && /\?/.test(text))) {
+      // A bare "yes or no?" right after we answered is the same question nagging, not a new one.
+      const explicit = /\b(say|confirm with|answer|reply|respond with) yes\b/i.test(text);
+      if (Date.now() - (job.lastYesAt || 0) < 4000 && (!explicit || text === job.lastYesText)) return;
+      job.lastYesAt = Date.now();
+      job.lastYesText = text;
+      say('Yes.');
+      if (phase === 'greeting' || phase === 'human') setPhase('menu');
+      return;
+    }
+    if ((phase === 'menu' || phase === 'hold') && R.isBareThanks(text)) return;
     if (phase === 'menu' || phase === 'hold') {
       const speechMenu = R.isSpeechMenu(text);
       // After a transfer, recordings ("Thank you for calling", "Please wait while we transfer your call")
