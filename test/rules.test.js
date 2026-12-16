@@ -54,6 +54,7 @@ test('finds callback times', () => {
   // IONOS: the agent's greeting is not a callback time.
   assert.notEqual(R.decideAfterCallbackAsk('Thank you for contacting Ionis. My name is Joe. How can I assist? Is there a question today?').type, 'callback');
   assert.equal(R.decideAfterCallbackAsk('Someone will call him back tomorrow morning.').type, 'callback');
+  assert.equal(R.decideHuman({ transfers: 0 }, 'Would you like to be connected to a colleague who can verify you another way and help with this?').type, 'transfer');
 });
 
 test('intake helpers', () => {

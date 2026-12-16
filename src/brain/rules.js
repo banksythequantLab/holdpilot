@@ -120,7 +120,7 @@ const FILLER = /^(sure|okay|ok|alright|of course|certainly|no problem)[,.!]?$|le
 // Progress reports while they search ("I found several pine trees.") - the answer is still coming.
 const PROGRESS = /^(ok(ay)?,? )?(i|we)('ve| have)? (found|see|have|got) (several|a few|some|multiple|a couple|many|two|three|\d+)\b[^?]*\.?$|\b(searching|looking (that|it|for that) up|let me (find|search|pull))\b/i;
 // "Would you like me to connect you to the garden center?" - a person there may have the answer.
-const TRANSFER_OFFER = /\b(would you like|do you want|want) (me to )?(connect|transfer|put) you (through )?to\b|\b(i can|let me) (connect|transfer) you to\b/i;
+const TRANSFER_OFFER = /\b(would you like|do you want|want) (me to )?(connect|transfer|put) you (through )?to\b|\b(would you like|do you want|want) to be (connected|transferred|put through) to\b|\b(i can|let me) (connect|transfer) you to\b/i;
 const BYE = /anything else|have a (good|great|nice)|good ?bye|\bbye\b|take care/i;
 const WAIT_REFUSED = /can'?t (wait|hold)|cannot (wait|hold)|don'?t have time|need to (go|take another)|other (callers|patients|customers) waiting/i;
 
