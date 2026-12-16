@@ -141,6 +141,13 @@ export function spellOut(value) {
   if (v.includes('@')) return v;
   return v.split('').map((c) => (c === '-' ? 'dash' : c)).filter((c) => c.trim()).join(' ');
 }
+// "3 1 4 7 3 6 5 3 7. Is that correct?" - they read back one of our details: confirm it (only if it matches).
+export function confirmsFact(job, recent) {
+  const facts = Object.values(job.facts || {}).map((v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, '')).filter((v) => v.length >= 4);
+  if (!facts.length || !/\b(is that|is this|did i get that|have i got that) (correct|right)\b/i.test(recent)) return false;
+  const heard = String(recent).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return facts.some((f) => heard.includes(f));
+}
 export function answerFromFacts(job, text) {
   const facts = job.facts || {};
   const t = normalize(text);

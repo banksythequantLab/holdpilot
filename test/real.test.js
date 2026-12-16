@@ -799,6 +799,11 @@ test('handle mode with facts: HoldPilot gives the customer number to the bot and
   leg.prompt('Thanks. What is the cancellation request number?');
   await h.settle(400);
   assert.match(leg.said().join(' '), /cancellation request number is K dash 1 4 9 4 0 2 6 2 0 dash 4/);
+  leg.prompt('3 1 4 7 3 6 5 3 7.');
+  await h.settle();
+  leg.prompt('Is that correct?');
+  await h.settle();
+  assert.equal(leg.said().at(-1), 'Yes, that is correct.');
   assert.equal(h.telephony.calls.filter((c) => c.to === OWNER).length, 0, 'never rings the owner in');
   leg.ws.close();
   await h.settle(100);

@@ -177,6 +177,14 @@ export function handleBusiness(socket, ctx) {
     // "I'm the store assistant" / "virtual assistant", heard at any point: a phone bot, not a person.
     if (/\b(store|virtual|automated|digital|ai) assistant\b/i.test(text) && !job.botRep) { job.botRep = true; job.botSince = Date.now(); }
 
+    // They read back a detail we gave ("3 1 4 ... Is that correct?"): confirm it right away, in any phase.
+    job.recentHeard = `${job.recentHeard || ''} ${text}`.slice(-200);
+    if (/\b(correct|right)\?\s*$/i.test(text) && R.confirmsFact(job, job.recentHeard)) {
+      job.recentHeard = '';
+      unanswered = '';
+      say('Yes, that is correct.');
+      return;
+    }
     // A voice menu asking for a spoken yes/no: answer "Yes." and nothing else, in any phase.
     // (The only ones we meet ask to consent to recording or whether you are already a customer.)
     if (R.isYesNoPrompt(text) && !/\bsay no\b/i.test(text.replace(/yes or no/i, '')) && !((phase === 'human' || phase === 'greeting') && /\?/.test(text))) {
