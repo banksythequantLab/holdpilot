@@ -714,6 +714,18 @@ test('a typed request runs the same owner conversation and starts the call', asy
   await h.close();
 });
 
+test('a typed request with a given number calls that number, in bridge mode for a cancellation', async () => {
+  const { runTextRequest } = await import('../src/localApi.js');
+  const h = await harness();
+  const r = await runTextRequest(h.app.ctx, { text: 'Call IONOS and cancel my contract and ask for a refund, under Alex Rivera.', from: OWNER, confirm: true, business: { name: 'IONOS customer service', number: '+12015550177' } });
+  assert.match(r.said.join(' '), /I found IONOS customer service/);
+  assert.match(r.said.join(' '), /ring you when a person picks up/);
+  assert.equal(r.job?.prefer, 'bridge');
+  await h.settle(60);
+  assert.equal(h.telephony.calls[0].to, '+12015550177');
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

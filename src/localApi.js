@@ -7,8 +7,15 @@ import { startBusinessCall } from './legs/intake.js';
 
 // Run one typed request through the owner intake. Returns what HoldPilot said and, if it
 // started a call, the job. With confirm: true, a read-back is answered "Yes." automatically.
-export async function runTextRequest(ctx, { text, from, confirm = false, replies = [] }) {
-  const { cfg, brain, places, jobs, log } = ctx;
+// With business: {name, number, address}, that number is called instead of a Places lookup
+// (for help lines Places doesn't list); the usual number safety check still applies.
+export async function runTextRequest(ctx, { text, from, confirm = false, replies = [], business }) {
+  const { cfg, brain, jobs, log } = ctx;
+  let { places } = ctx;
+  if (business?.number) {
+    const fixed = { id: `given:${business.number}`, name: business.name || 'the business', address: business.address || '', number: business.number };
+    places = { search: async () => [fixed] };
+  }
   const said = [];
   let job = null;
   let ended = false;
@@ -41,11 +48,11 @@ export async function buildLocalApi(ctx) {
 
   // POST /request {"text": "Call Home Depot in Clifton and ask ...", "confirm": true, "to": "+1..."}
   app.post('/request', async (req, reply) => {
-    const { text, confirm = false, replies = [], to } = req.body || {};
+    const { text, confirm = false, replies = [], to, business } = req.body || {};
     if (!text) return reply.code(400).send({ error: 'text is required' });
     const from = to || owner;
     if (!(cfg.ownerNumbers || []).includes(from)) return reply.code(400).send({ error: 'results can only go to an owner number' });
-    return runTextRequest(ctx, { text, from, confirm, replies });
+    return runTextRequest(ctx, { text, from, confirm, replies, business });
   });
 
   // GET /jobs/:id: the full transcript, no token needed from this machine.
