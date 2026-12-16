@@ -751,6 +751,37 @@ test('IONOS-style voice menu: spoken yes/no prompts get a bare "Yes.", and a rec
   await h.close();
 });
 
+test('caller can\'t join, then the business transfers: HoldPilot waits quietly, and the new agent gets the opening, not a callback question', async () => {
+  const llm = { ...quietLlm, decideHuman: async () => ({ type: 'bridge', needs: ['identity verification'] }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'confirm the cancellation and request a refund', summary: 'confirm the cancellation and request a refund', name: 'Alex Rivera', prefer: 'bridge', business: { id: 'io2', name: 'IONOS customer service', address: '', number: '+14844247392', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt('Hi, this is Sam. How can I help you?');
+  await h.settle();
+  leg.prompt("I can't process that here without verification. Would you like a colleague to verify you another way?");
+  await h.settle();
+  assert.match(leg.said().at(-1), /bringing Alex Rivera onto the line/);
+  job.hooks.onUserUnavailable();
+  await h.settle();
+  assert.match(leg.said().at(-1), /can't join the call right now/);
+  const before = leg.said().length;
+  for (const line of ["I'm connecting you with one of our agents.", 'Please hold.', 'We are receiving a high volume of calls.', 'We are connecting you to the next available teammate.']) {
+    leg.prompt(line);
+    await h.settle();
+  }
+  assert.equal(leg.said().length, before, 'silent on hold');
+  leg.prompt('Thank you for contacting Ionis. My name is Joe. How can I assist? Is there a question today?');
+  await h.settle(400);
+  const after = leg.said().slice(before).join(' ');
+  assert.match(after, /AI assistant/);
+  assert.doesNotMatch(after, /expect your call today/);
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

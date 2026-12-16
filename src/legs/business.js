@@ -237,6 +237,14 @@ export function handleBusiness(socket, ctx) {
       return; // hold messages, music fragments, greetings: stay silent
     }
 
+    // We asked for a callback, but they're transferring us to someone else: wait quietly on hold,
+    // and the next person gets the full opening (and another chance to bring the caller in).
+    if (phase === 'ask_callback' && (R.classify(text) === 'hold' || /connecting you|transferr?ing you|please hold|next available/i.test(text))) {
+      job.transfers = (job.transfers || 0) + 1;
+      job.botRep = false;
+      setPhase('hold');
+      return;
+    }
     if (phase === 'greeting') return queue(text, (whole) => { if (!ended) toHuman(whole); });
     return queue(text, (whole) => respond(whole).catch((err) => log.error(err)));
   }

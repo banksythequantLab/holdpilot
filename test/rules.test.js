@@ -51,6 +51,9 @@ test('finds callback times', () => {
   assert.equal(R.whenFrom('someone will call within the hour'), 'within the hour');
   assert.equal(R.decideAfterCallbackAsk('Sure, around 4 pm today.').type, 'callback');
   assert.equal(R.decideAfterCallbackAsk('Sure, we can do that.').type, 'say');
+  // IONOS: the agent's greeting is not a callback time.
+  assert.notEqual(R.decideAfterCallbackAsk('Thank you for contacting Ionis. My name is Joe. How can I assist? Is there a question today?').type, 'callback');
+  assert.equal(R.decideAfterCallbackAsk('Someone will call him back tomorrow morning.').type, 'callback');
 });
 
 test('intake helpers', () => {

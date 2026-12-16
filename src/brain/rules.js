@@ -62,7 +62,7 @@ export function chooseOption(options, task, { allowFallback = false } = {}) {
 }
 
 const HOLD = /please wait while|transfer(ring)? (you|your call)|connecting you|introducing|try (it|one|them) today|did you know|be sure to|limited time|order online|our (new|premium)|may be (recorded|monitored)|please (hold|stay on the line|remain on the line|continue to hold)|your call is (very )?important|next available|all (of )?our .{0,30}(busy|helping|assisting)|estimated wait|in the order (it was|they were) received|thank you for (your patience|holding on)|may be (recorded|monitored)/i;
-const HUMAN = /\bthis is [A-Z]?\w+|\b\w+ speaking\b|how (can|may) I help|(may|can) I help|what can I do for you|how are you doing today|what can I do for you|thanks? (you )?for holding|who am I speaking|\bhello\?|are you there/i;
+const HUMAN = /\bthis is [A-Z]?\w+|\b\w+ speaking\b|\bmy name is [A-Z]?\w+|how (can|may) I (help|assist)|(may|can) I (help|assist)|what can I do for you|how are you doing today|what can I do for you|thanks? (you )?for holding|who am I speaking|\bhello\?|are you there/i;
 
 // Someone who already picked up puts you on hold or transfers you.
 const HOLD_REQUEST = /\b(please (hold|wait while)|hold (on|please)|transfer(ring)? (you|your call)|connecting you( now)?|let me transfer|put you on (a brief )?hold)\b/i;
@@ -84,7 +84,7 @@ export function classify(text) {
   if (parseMenu(t).length) return 'menu';
   const human = HUMAN.test(t);
   // "Thanks for holding, this is Maria" contains both; a named person wins.
-  if (human && /this is|speaking|(can|may) I help|what can I do/i.test(t)) return 'human';
+  if (human && /this is|speaking|my name is|(can|may) I (help|assist)|what can I do/i.test(t)) return 'human';
   if (HOLD.test(t)) return 'hold';
   if (human) return 'human';
   return 'unknown';
@@ -171,8 +171,12 @@ export function decideWhileBridging(text) {
 
 // After we asked for a callback.
 export function decideAfterCallbackAsk(text) {
+  const t = normalize(text);
   const when = whenFrom(text);
-  if (when) return { type: 'callback', when };
+  // "Is there a question today?" is not a callback time: it has to be a statement that they will call,
+  // or a short answer to our "when?" ("Tomorrow at 3.").
+  const agrees = CALLBACK.test(t) || /\b(will|'ll|can|could) (call|reach|contact|ring)\b/i.test(t) || t.length < 40;
+  if (when && agrees && !/\?\s*$/.test(t)) return { type: 'callback', when };
   if (/\b(no|can'?t|cannot|unable|not able|don'?t do)\b/i.test(text)) return { type: 'done', answer: `No callback available. They said: ${normalize(text)}` };
   return { type: 'say', text: 'Thank you. Roughly what time should they expect the call?' };
 }
