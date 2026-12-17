@@ -127,6 +127,14 @@ export function handleBusiness(socket, ctx) {
 
   function toHuman(text) {
     setPhase('human');
+    // Already introduced to this party (no transfer since): don't say the whole opening again,
+    // just answer what they said. A phone bot's yes/no step and its next prompt are one party.
+    if (job.introduced && job.introducedAt === (job.transfers || 0)) {
+      respond(text).catch((err) => log.error(err));
+      return;
+    }
+    job.introduced = true;
+    job.introducedAt = job.transfers || 0;
     job.repName = R.repName(text) || job.repName;
     lastRepLine = text;
     const hi = job.repName ? `Hi ${job.repName}` : 'Hi';
@@ -151,7 +159,9 @@ export function handleBusiness(socket, ctx) {
     setPhase('bridging');
     say(`One moment please. I'm bringing ${them()} onto the line for that.`);
     const who = job.repName || 'a representative';
-    job.briefing = `HoldPilot here, with ${who} from ${biz().name} on the line. They said: ${lastRepLine}`;
+    // Short: you have seconds to say yes. What they need, not what they said.
+    const needs = job.needs.filter((n) => n !== 'an answer to their question');
+    job.briefing = `HoldPilot here. ${cap(who)} from ${biz().name} is on the line${needs.length ? ` and needs your ${needs.join(' and ')}` : ' and needs you'}.`;
     telephony.placeCall({
       to: job.userNumber,
       twiml: userBriefTwiml(cfg, job),

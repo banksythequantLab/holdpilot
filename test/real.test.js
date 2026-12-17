@@ -829,6 +829,46 @@ test('bridge mode with facts: the customer number is given by rule even when Cla
   await h.close();
 });
 
+test('by phone: the caller gives a customer number and says "handle it", and HoldPilot keeps both', async () => {
+  const { runTextRequest } = await import('../src/localApi.js');
+  const h = await harness();
+  const r = await runTextRequest(h.app.ctx, { text: 'Call Riverside Dental in Weehawken and cancel my cleaning, under Alex Rivera. My account number is 55 12 3. Handle it yourself, don\'t connect me.', from: OWNER, confirm: true });
+  assert.match(r.said.join(' '), /call you back with what they say\. I'll give them your customer number if they ask\./);
+  assert.equal(r.job.prefer, 'report');
+  assert.deepEqual(h.jobs.get(r.job.id).facts, { 'customer number': '55123' });
+  await h.close();
+});
+
+test('one introduction per party: a phone bot\'s next prompt gets an answer, not the opening again', async () => {
+  const llm = { ...quietLlm, classifyLine: async () => 'human', decideHuman: async () => ({ type: 'wait' }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'confirm the cancellation', summary: 'confirm the cancellation', name: 'Alex Rivera', prefer: 'report', business: { id: 'io4', name: 'IONOS customer service', address: '', number: '+14844247392', real: true }, facts: { 'customer number': '314736537' } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt('Are you already our customer?');
+  await h.settle(400);
+  leg.prompt('Please tell yes or no.');
+  await h.settle();
+  leg.prompt("Welcome to IONOS. I'm your AI assistant. Before we start, I just need to confirm it's you.");
+  await h.settle(400);
+  leg.prompt('Please tell me your customer number to continue.');
+  await h.settle(400);
+  const said = leg.said();
+  assert.equal(said.filter((l) => /AI assistant calling for/.test(l)).length, 1, `opening once: ${said.join(' | ')}`);
+  assert.ok(said.includes('Yes.'));
+  assert.match(said.join(' '), /The customer number is 3 1 4 7 3 6 5 3 7\./);
+  // A real handoff to a colleague counts as a new party: the agent gets the opening.
+  leg.prompt('Understood. A colleague will take it from here.');
+  await h.settle(400);
+  leg.prompt('Thank you for contacting IONOS, my name is Joe. How can I assist?');
+  await h.settle(400);
+  assert.equal(leg.said().filter((l) => /AI assistant calling for/.test(l)).length, 2);
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

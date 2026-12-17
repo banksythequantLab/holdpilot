@@ -65,7 +65,7 @@ const HOLD = /please wait while|transfer(ring)? (you|your call)|connecting you|i
 const HUMAN = /\bthis is [A-Z]?\w+|\b\w+ speaking\b|\bmy name is [A-Z]?\w+|how (can|may) I (help|assist)|(may|can) I (help|assist)|what can I do for you|how are you doing today|what can I do for you|thanks? (you )?for holding|who am I speaking|\bhello\?|are you there/i;
 
 // Someone who already picked up puts you on hold or transfers you.
-const HOLD_REQUEST = /\b(please (hold|wait while)|hold (on|please)|transfer(ring)? (you|your call)|connecting you( now)?|let me transfer|put you on (a brief )?hold)\b/i;
+const HOLD_REQUEST = /\b(please (hold|wait while)|hold (on|please)|transfer(ring)? (you|your call)|connecting you( now)?|let me transfer|put you on (a brief )?hold|(a|my) (colleague|teammate|agent|specialist) will (take|help|be with)|i'?m connecting you)\b/i;
 // Voice menus that take only a spoken yes/no: "Say yes if you are already a customer",
 // "Please confirm with yes", "Please tell yes or no." A sentence back confuses them.
 const YES_NO_PROMPT = /\b(say|answer|confirm with|reply|respond with|please (say|tell)) yes\b|\byes or no\b/i;
@@ -132,10 +132,28 @@ export function reportNudge(job) {
 // Details the owner gave HoldPilot to share (customer number, a reference number, email).
 // Asked for one of those, HoldPilot answers with it; anything else (card, PIN, date of birth) it never has.
 const FACT_ASKS = [
-  [/\b(customer|account|client) (number|id|i\.?d\.?)\b/i, 'customer number'],
-  [/\b(cancell?ation|request|reference|case|ticket) (request )?(number|id)\b/i, 'cancellation request number'],
-  [/\be-?mail\b/i, 'email'],
+  [/\b(customer|account|client) (number|id|i\.?d\.?)\b/i, ['customer number']],
+  [/\b(cancell?ation|request|reference|confirmation|case|ticket|order) (request )?(number|id)\b/i, ['cancellation request number', 'reference number', 'order number']],
+  [/\be-?mail\b/i, ['email']],
 ];
+// What the owner says on the intake call: "my customer number is 314 736 537", "the order number is A-1234".
+const FACT_SAYS = [
+  [/\b(?:customer|account|client) (?:number|id|i\.?d\.?)\s*(?:is|:|it'?s)?\s*/i, 'customer number'],
+  [/\bcancell?ation (?:request )?(?:number|id)\s*(?:is|:|it'?s)?\s*/i, 'cancellation request number'],
+  [/\border (?:number|id)\s*(?:is|:|it'?s)?\s*/i, 'order number'],
+  [/\b(?:reference|confirmation|case|ticket) (?:number|id)\s*(?:is|:|it'?s)?\s*/i, 'reference number'],
+];
+export function factsFrom(text) {
+  const out = {};
+  for (const [re, label] of FACT_SAYS) {
+    const m = re.exec(String(text || ''));
+    if (!m) continue;
+    const rest = String(text).slice(m.index + m[0].length);
+    const v = /^([A-Za-z]{0,3}[- ]?\d[\d -]{1,30}\d|[A-Za-z]{0,3}-?\d)/.exec(rest);
+    if (v) out[label] = v[1].replace(/(\d) (?=\d)/g, '$1').replace(/\s+/g, '').toUpperCase();
+  }
+  return out;
+}
 export function spellOut(value) {
   const v = String(value || '');
   if (v.includes('@')) return v;
@@ -153,8 +171,9 @@ export function answerFromFacts(job, text) {
   const t = normalize(text);
   const said = (job.factsSaid ||= {});
   const parts = [];
-  for (const [re, label] of FACT_ASKS) {
-    if (!facts[label] || !re.test(t) || (said[label] || 0) >= 2) continue;
+  for (const [re, labels] of FACT_ASKS) {
+    const label = labels.find((l) => facts[l]);
+    if (!label || !re.test(t) || (said[label] || 0) >= 2) continue;
     said[label] = (said[label] || 0) + 1;
     parts.push(`The ${label} is ${spellOut(facts[label])}.`);
   }

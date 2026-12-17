@@ -17,13 +17,14 @@ export function createJobStore() {
       const day = new Date(now).toDateString();
       return [...jobs.values()].filter((j) => j.business?.real && new Date(j.createdAt).toDateString() === day).length;
     },
-    create({ userNumber, task, summary, name, prefer, business }) {
+    create({ userNumber, task, summary, name, prefer, business, facts }) {
       const job = {
         id: randomUUID().slice(0, 8),
         token: randomBytes(12).toString('hex'),
         createdAt: new Date().toISOString(),
         userNumber, task, summary, name, prefer, // prefer: 'bridge' | 'callback'
         business, // { name, number, address, real }
+        facts: facts && Object.keys(facts).length ? { ...facts } : undefined, // details the owner said HoldPilot may give
         status: 'queued', // queued, menu, hold, human, bridging, bridged, finished
         phaseReached: 'queued',
         repName: null,

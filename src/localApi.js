@@ -27,8 +27,7 @@ export async function runTextRequest(ctx, { text, from, confirm = false, replies
     endWith: (t) => { said.push(t); ended = true; },
     startCall: (draft) => {
       if (jobs.realCallsToday() >= cfg.realCallsPerDay) { said.push("You've reached today's limit for real calls."); ended = true; return; }
-      job = jobs.create({ userNumber: from, ...draft, ...(handle ? { prefer: 'report' } : {}) });
-      if (facts) job.facts = { ...facts };
+      job = jobs.create({ userNumber: from, ...draft, ...(handle ? { prefer: 'report' } : {}), facts: { ...(draft.facts || {}), ...(facts || {}) } });
       job.log('You', `${draft.task} (typed)`);
       said.push('On it.');
       ended = true;

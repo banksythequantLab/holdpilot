@@ -13,6 +13,8 @@ const NEEDS_PERSON = /\b(book|schedul|reschedul|appointment|reservation|cancel|c
 const CONNECT_ME = /\b(put me (through|on)|connect me|transfer me|patch me|talk to (them|someone|a person) myself|i('ll| will) (talk|speak) to them)\b/i;
 const STORE_WORDS = /\b(store|location|branch|address|wrong (one|place)|different (one|place)|other (one|place)|not that one)\b/i;
 const BARE_NO = /^(no|nope|nah|no[,.]? (that'?s )?(not|wrong)( right)?|that'?s (not right|wrong))[.!]?$/i;
+// "Handle it, don't ring me": HoldPilot finishes the task itself and calls back with the result.
+const HANDLE_IT = /\b(handle it|do it yourself|take care of it( yourself)?|you do it|without me|don'?t (connect|ring|put) me|i don'?t want to (be joined|join|be connected))\b/i;
 const HOURS_QUESTION = /\b(what time|hours|clos(e|es|ed|ing)|open(s|ing)?)\b/i;
 
 export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith, startCall }) {
@@ -27,7 +29,9 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
   let hoursGiven = false;
   let connect = false;        // the caller asked to be put through
   let interrupted = false;    // the caller spoke over our last line, so they may not have heard it
-  const reportMode = () => req.callback || (!connect && INFO_TASK.test(req.task) && !NEEDS_PERSON.test(req.task));
+  let handle = false;         // finish the task without ringing the caller in
+  const facts = {};           // details the caller said HoldPilot may give (customer number, reference number)
+  const reportMode = () => handle || req.callback || (!connect && INFO_TASK.test(req.task) && !NEEDS_PERSON.test(req.task));
 
   const shortAddress = (a) => (a || '').split(',')[0];
   const lookupFor = (r) => [r.business, r.location].filter(Boolean).join(' ');
@@ -66,9 +70,11 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
   function readBack() {
     state = 'confirm';
     const plan = reportMode() ? 'call you back with what they say' : 'ring you when a person picks up';
+    const labels = Object.keys(facts);
+    const give = labels.length ? ` I'll give them your ${labels.join(' and ')} if they ask.` : '';
     if (readBackCount === 0) {
       const forWhom = req.name ? ` for ${req.name}` : '';
-      say(`I found ${found.name} at ${shortAddress(found.address)}. I'll call them${forWhom} to ${req.task}, and ${plan}. Is that right?`);
+      say(`I found ${found.name} at ${shortAddress(found.address)}. I'll call them${forWhom} to ${req.task}, and ${plan}.${give} Is that right?`);
     } else {
       say(`Okay. I'll call ${found.name} to ${req.task}, and ${plan}. Should I go ahead?`);
     }
@@ -103,6 +109,7 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
       name: req.name || 'my client',
       prefer: reportMode() ? 'report' : 'bridge', // report: HoldPilot gets the answer and calls you with it
       business: found,
+      facts: { ...facts },
     });
   }
 
@@ -117,6 +124,8 @@ export function createRealIntake({ cfg, brain, places, log, say: rawSay, endWith
       const missedLast = interrupted;
       interrupted = false;
       if (CONNECT_ME.test(text)) connect = true;
+      if (HANDLE_IT.test(text)) { handle = true; connect = false; }
+      Object.assign(facts, brain.rules.factsFrom(text));
       // They missed the read-back: the next one is the full version, with the store's address.
       if (missedLast && state === 'confirm') readBackCount = 0;
 

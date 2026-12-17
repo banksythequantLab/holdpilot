@@ -51,6 +51,10 @@ test('finds callback times', () => {
   assert.equal(R.whenFrom('someone will call within the hour'), 'within the hour');
   assert.equal(R.decideAfterCallbackAsk('Sure, around 4 pm today.').type, 'callback');
   assert.equal(R.decideAfterCallbackAsk('Sure, we can do that.').type, 'say');
+  assert.deepEqual(R.factsFrom('Cancel my IONOS contracts. My customer number is 314 736 537 and the cancellation number is K-149402620-4.'), { 'customer number': '314736537', 'cancellation request number': 'K-149402620-4' });
+  assert.deepEqual(R.factsFrom('the order number is A-1234, thanks'), { 'order number': 'A-1234' });
+  assert.deepEqual(R.factsFrom('call Home Depot about my order'), {});
+  assert.equal(R.decideHuman({ transfers: 0, botRep: true }, 'Understood. A colleague will take it from here.').type, 'hold');
   // IONOS: the agent's greeting is not a callback time.
   assert.notEqual(R.decideAfterCallbackAsk('Thank you for contacting Ionis. My name is Joe. How can I assist? Is there a question today?').type, 'callback');
   assert.equal(R.decideAfterCallbackAsk('Someone will call him back tomorrow morning.').type, 'callback');
