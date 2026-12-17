@@ -810,6 +810,25 @@ test('handle mode with facts: HoldPilot gives the customer number to the bot and
   await h.close();
 });
 
+test('bridge mode with facts: the customer number is given by rule even when Claude would ring the owner', async () => {
+  const llm = { ...quietLlm, decideHuman: async () => ({ type: 'bridge', needs: ['account number'] }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'confirm the cancellation', summary: 'confirm the cancellation', name: 'Alex Rivera', prefer: 'bridge', business: { id: 'io3', name: 'IONOS customer service', address: '', number: '+14844247392', real: true } });
+  job.facts = { 'customer number': '314736537' };
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt('Hi, this is Sam. How can I help you?');
+  await h.settle();
+  leg.prompt('Sure. Please tell me your customer number to continue.');
+  await h.settle(400);
+  assert.match(leg.said().join(' '), /The customer number is 3 1 4 7 3 6 5 3 7\./);
+  assert.equal(h.telephony.calls.filter((c) => c.to === OWNER).length, 0, 'no ring-in for a detail HoldPilot has');
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

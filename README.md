@@ -45,12 +45,32 @@ HoldPilot  HoldPilot here, about your call to The Home Depot. The garden center 
 
 (Since this call, HoldPilot also asks "and how big is that one?" when a "largest" question gets only a price.)
 
+### Cancelling a subscription (December 16–17, 2026)
+
+The owner had asked IONOS to cancel online three times. Each time IONOS emailed back that the cancellation had to be confirmed by phone, and the billing went on. HoldPilot was asked to call and confirm it. IONOS's line is a voice bot that wants single-word answers, then an AI assistant that verifies the caller with a one-time PIN sent by email. It took several real calls to get right. This is put together from the last two (trimmed, numbers removed):
+
+```
+IONOS bot  Please confirm with yes that you consent to the recording.
+HoldPilot  Yes.
+IONOS bot  Are you already our customer? ... Please tell yes or no.
+HoldPilot  Yes.
+IONOS AI   Before we start, I just need to confirm it's you. Please tell me your customer number.
+HoldPilot  The customer number is 3 1 4 ...            (a detail the owner said it may give)
+IONOS AI   3 1 4 ... Is that correct?
+HoldPilot  Yes, that is correct.
+IONOS AI   A temporary PIN was sent to the email address on the account. Please tell me the PIN.
+           --- HoldPilot never reads out PINs or one-time codes; it rings the owner ---
+HoldPilot  (to the owner) HoldPilot here, with IONOS on the line... Press 1 or say yes to join.
+```
+
+On the final call HoldPilot rang the owner one step early, at the customer number (since fixed: a detail it was given is now always answered by rule). The owner said "yes", gave the number and the PIN from his email, and the agent cancelled all three contracts; IONOS's three cancellation confirmations arrived by email that morning. HoldPilot did the menus, the yes/no prompts and the waiting; the owner did only the verification.
+
 ## Three ways a call can end
 
 | You asked | HoldPilot does |
 |---|---|
 | A question (a price, stock, hours, "do they have…") | Gets the answer and calls you back with it. It never puts you through and never asks the business to call you. If the business needs something only you can give, it ends politely and tells you what they need. |
-| Something that needs you (book, change, cancel), or "put me through" | When the person needs you (a choice, your date of birth, approval), it rings you, briefs you, and joins you to the call when you press 1. |
+| Something that needs you (book, change, cancel), or "put me through" | When the person needs you (a choice, your date of birth, a PIN, approval), it rings you, briefs you, and joins you to the call when you press 1 or say yes. |
 | "Don't ring me, just get a callback" | Asks the business when they will call you back, and tells you the time. |
 
 ## How it uses Twilio
@@ -94,15 +114,20 @@ Every item here came from a real test call, and each has a test built from that 
 - **Never filling in for you.** Asked "live or artificial?", HoldPilot says either is fine and repeats what you want; it never adds details you didn't give. Result calls report only what the business said: no guesses, no advice.
 - **One voice.** Your call, the business call, and the call back all use the same Google voice (Chirp3-HD), so you hear one assistant.
 - **Saying it once.** HoldPilot never repeats a line word for word, introduces itself exactly once, and reads your request back in one short sentence.
+- **Voice bots that want one word.** "Say yes if you are already a customer" gets "Yes." and nothing else; a sentence back made IONOS's bot say it couldn't understand. A recorded "Thank you." is not someone picking up.
+- **Details you said it may give.** Given a customer number or a reference number, HoldPilot says it digit by digit when asked, confirms it when it's read back ("...Is that correct?"), and never escalates to you for it.
+- **Transfers after a callback ask.** If HoldPilot has asked for a callback and the business transfers the call instead, it waits quietly on hold and introduces itself to the new agent. A greeting like "Is there a question today?" is not a callback time.
+- **Joining the call.** A keypress alone was missed twice on real calls, so you can press 1 or just say "yes".
 - **Never guessing about money or identity.** See below.
 
 ## Safety rules in the code
 
 - It says it is an AI assistant in its first sentence to the business, and that the call is transcribed.
-- It dials only the demo number, the caller's own number, and, for owner numbers, a number returned by the business lookup. It never dials a number someone reads out.
+- It dials only the demo number, the caller's own number, and, for owner numbers, a number returned by the business lookup or typed by the owner on the HoldPilot machine itself. It never dials a number someone reads out on a call.
 - Looked-up numbers must be US numbers; N11 and service codes, 988, premium-rate numbers and HoldPilot's own numbers are refused. Real calls are capped per day.
 - A closed office or a voicemail ends the call; HoldPilot never talks to a voicemail.
 - Identity details, payments and choices that matter are decided by rules, not the model: they go to you, or end the call with a note of what's needed. Claude handles the rest of the conversation but cannot override those rules.
+- It gives only the details the owner listed for that call (such as a customer number). It never says a PIN, password, one-time code or card number; for those it rings the owner.
 - Webhooks require a valid Twilio signature. Each job has a random token; WebSocket sessions and webhooks without it are refused.
 - Per-caller hourly limit and a hold-time limit.
 
@@ -118,7 +143,7 @@ Callers listed in `OWNER_NUMBERS` can name any business:
 
 ```
 npm install
-npm test                    # 63 tests
+npm test                    # 76 tests
 npm run simulate            # a full demo call where you join, played in memory
 npm run simulate -- miss    # a call where you miss the ring
 ```

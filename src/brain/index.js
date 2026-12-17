@@ -15,7 +15,8 @@ export function createBrain(cfg, { llm, log } = {}) {
     async decideHumanRaw(job, utterance) {
       const byRule = rules.decideHuman(job, utterance);
       const hard = ['bridge', 'ask_callback', 'callback', 'giveup'].includes(byRule.type) && !byRule.soft;
-      if (!llm || hard || byRule.firm) return byRule;
+      // A detail the owner said HoldPilot may give (customer number) is answered by rule, never escalated.
+      if (!llm || hard || byRule.firm || byRule.facts) return byRule;
       const byLlm = await llm.decideHuman(job, utterance);
       if (!byLlm) return byRule;
       if (job.prefer === 'report' && ['bridge', 'ask_callback'].includes(byLlm.type)) return { type: 'giveup', needs: byLlm.needs || [] };
