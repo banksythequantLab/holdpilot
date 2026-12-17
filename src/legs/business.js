@@ -72,6 +72,11 @@ export function handleBusiness(socket, ctx) {
     send(msg);
     job.log('HoldPilot', text);
   };
+  // The one-breath opening leaves out "the call is transcribed"; it rides on our next line instead.
+  const sayNext = (text, opts) => {
+    if (job.noticeDue && phase === 'human') { job.noticeDue = false; text = `${text} By the way, this call is transcribed.`; }
+    say(text, opts);
+  };
   const setPhase = (p) => { phase = p; job.setStatus(p); };
   const end = (reason, afterText = '') => {
     if (ended) return;
@@ -155,11 +160,13 @@ export function handleBusiness(socket, ctx) {
     // "Hi Assim, how much is…": the written line's first word follows the greeting in lower case.
     const lead = clean && !/^I\b|^I'm\b/.test(clean) ? clean[0].toLowerCase() + clean.slice(1) : clean;
     const line = lead
-      ? `${hi}, ${lead}${notice}`
+      ? `${hi}, ${lead}`
       : `${hi}, quick question, I'm an AI assistant calling for ${who}. They'd like to ${forBusiness(job.summary)}.${notice}`;
     // Not interruptible: a "Hello?" from the other end must not cut it off after two words.
     say(line, { interruptible: false });
+    if (lead && notice) job.noticeDue = true;
     openingAt = Date.now();
+    job.openingAt = openingAt;
   }
 
   function startBridge() {
@@ -190,6 +197,7 @@ export function handleBusiness(socket, ctx) {
 
   async function onUtterance(text) {
     job.log(biz().name, text);
+    job.lastHeardAt = Date.now();
     log.info({ job: job.id, phase, heard: text }, 'business line');
     // "I'm the store assistant" / "virtual assistant", heard at any point: a phone bot, not a person.
     if (/\b(store|virtual|automated|digital|ai) assistant\b/i.test(text) && !job.botRep) { job.botRep = true; job.botSince = Date.now(); }
@@ -320,7 +328,7 @@ export function handleBusiness(socket, ctx) {
             if (job.prefer === 'report') return finish({ type: 'answer', answer: `They couldn't answer: ${text}` }, 'Okay, thank you for your help. Goodbye.');
             return job.prefer === 'callback' ? askCallback() : startBridge();
           }
-          return say(action.text);
+          return sayNext(action.text);
         case 'hold':
           // "Please hold" / "let me transfer you": wait quietly for the next person, then introduce again.
           job.log('system', 'They put the call on hold.');
@@ -385,6 +393,20 @@ export function handleBusiness(socket, ctx) {
   socket.on('close', () => {
     for (const t of timers) clearTimeout(t);
     if (!job || phase === 'bridged') return; // bridged calls finalize when the call completes
+    // A person picked up, heard our opening and hung up without a word: try once more, a minute later.
+    const hungUpOnUs = phase === 'human' && job.business?.real && !ended && job.openingAt
+      && Date.now() - job.openingAt < (cfg.hangupWindowMs ?? 30000) && !(job.lastHeardAt > job.openingAt) && !job.retried;
+    if (hungUpOnUs) {
+      job.retried = true;
+      job.retryPending = true;
+      job.log('system', 'They hung up right after our opening. Trying once more in a minute.');
+      Object.assign(job, { introduced: false, transfers: 0, botRep: false, botSince: null, personAsks: 0, repName: null, outcome: null, openingAt: null, noticeDue: false });
+      setTimeout(() => {
+        job.retryPending = false;
+        import('./intake.js').then(({ startBusinessCall }) => startBusinessCall(job, ctx)).catch((err) => log.error(err));
+      }, cfg.hangupRetryMs ?? 60000);
+      return;
+    }
     if (!job.outcome) job.outcome = { type: 'failed', reason: `the line dropped during: ${phase}` };
     // Normally the call-status webhook finalizes; this is the backup.
     setTimeout(() => finalize(job, ctx).catch((err) => log.error(err)), cfg.finalizeBackupMs ?? 4000);

@@ -281,7 +281,7 @@ test('associate answers "May I help you?": quick, uncuttable, Claude-written ope
   while (!leg.got.some((m) => m.type === 'text') && Date.now() - t0 < 2000) await h.settle(20);
   const first = leg.got.find((m) => m.type === 'text');
   assert.ok(Date.now() - t0 < 700, `answered in ${Date.now() - t0} ms, not after a long pause`);
-  assert.equal(first.token, "Hi, I'm an AI assistant calling for a customer. Do you have winter coats in stock? The call is transcribed.");
+  assert.equal(first.token, "Hi, I'm an AI assistant calling for a customer. Do you have winter coats in stock?");
   assert.equal(first.interruptible, false, 'a "Hello?" cannot cut the opening off');
   assert.ok(!/my client|just ask/i.test(first.token));
   leg.ws.close(); await h.close();
@@ -638,7 +638,7 @@ test('the opening greets once, even when the written line starts its question wi
   await h.settle(40);
   leg.prompt("Thank you for calling the Secaucus Home Depot. I'm the store assistant. How can I help?");
   await h.settle();
-  assert.equal(leg.said()[0], "Hi, quick question, I'm an AI assistant calling for a customer. do you happen to know how much your largest living pine tree costs? The call is transcribed.".replace('. do', '. Do'));
+  assert.equal(leg.said()[0], "Hi, quick question, I'm an AI assistant calling for a customer. do you happen to know how much your largest living pine tree costs?".replace('. do', '. Do'));
   leg.ws.close();
   await h.settle(100);
   await h.close();
@@ -904,8 +904,8 @@ test('a bot that ignores "connect me to a person" gets "Representative." and the
   await h.close();
 });
 
-test('a question-first opening still carries the AI disclosure, greeting in lower case', async () => {
-  const llm = { ...quietLlm, openingLine: async () => "How much is your largest live Christmas tree? I'm an AI assistant asking for a customer.", decideHuman: async () => ({ type: 'wait' }), summarizeCall: async () => null };
+test('one-breath opening: AI disclosure first, the transcription notice rides on the next line', async () => {
+  const llm = { ...quietLlm, openingLine: async () => 'quick question from an AI assistant: how much is your largest live Christmas tree?', decideHuman: async () => ({ type: 'say', text: 'Thanks. And how tall is that one?' }), summarizeCall: async () => null };
   const h = await harness({ llm });
   const job = h.jobs.create({ userNumber: OWNER, task: 'tree price', summary: 'find out how much their largest live tree costs', name: 'my client', prefer: 'report', business: { id: 'hd9', name: 'The Home Depot', address: 'North Bergen', number: '+12015550188', real: true } });
   const leg = await h.open('/ws/business');
@@ -913,9 +913,34 @@ test('a question-first opening still carries the AI disclosure, greeting in lowe
   await h.settle(60);
   leg.prompt('Thanks for calling Home Depot, this is Dana. How can I help you?');
   await h.settle(400);
-  assert.equal(leg.said()[0], "Hi Dana, how much is your largest live Christmas tree? I'm an AI assistant asking for a customer. The call is transcribed.");
+  assert.equal(leg.said()[0], 'Hi Dana, quick question from an AI assistant: how much is your largest live Christmas tree?');
+  leg.prompt('It is eighty nine dollars.');
+  await h.settle(400);
+  assert.equal(leg.said()[1], 'Thanks. And how tall is that one? By the way, this call is transcribed.');
   leg.ws.close();
   await h.settle(100);
+  await h.close();
+});
+
+test('a person hangs up right after the opening: HoldPilot calls once more, and only once', async () => {
+  const llm = { ...quietLlm, openingLine: async () => 'quick question from an AI assistant: do you have live Christmas trees?', summarizeCall: async () => null };
+  const h = await harness({ llm });
+  h.app.ctx.cfg.hangupRetryMs = 50;
+  const job = h.jobs.create({ userNumber: OWNER, task: 'trees', summary: 'find out if they have live trees', name: 'my client', prefer: 'report', business: { id: 'hd8', name: 'The Home Depot', address: 'North Bergen', number: '+12015550188', real: true } });
+  for (let round = 1; round <= 2; round += 1) {
+    const leg = await h.open('/ws/business');
+    leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+    await h.settle(60);
+    leg.prompt('Service desk, how may I help you?');
+    await h.settle(400);
+    leg.ws.close(); // they hang up without a word
+    await h.settle(300);
+  }
+  const toStore = h.telephony.calls.filter((c) => c.to === '+12015550188').length;
+  assert.equal(toStore, 1, 'one retry call (the first call was not placed by the harness)');
+  assert.equal(job.retried, true);
+  await h.settle(4500);
+  assert.ok(job.receiptSent, 'after the second hang-up the owner gets the result');
   await h.close();
 });
 

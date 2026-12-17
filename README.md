@@ -118,11 +118,12 @@ Every item here came from a real test call, and each has a test built from that 
 - **Details you said it may give.** Given a customer number or a reference number, HoldPilot says it digit by digit when asked, confirms it when it's read back ("...Is that correct?"), and never escalates to you for it.
 - **Transfers after a callback ask.** If HoldPilot has asked for a callback and the business transfers the call instead, it waits quietly on hold and introduces itself to the new agent. A greeting like "Is there a question today?" is not a callback time.
 - **Joining the call.** A keypress alone was missed twice on real calls, so you can press 1 or just say "yes".
+- **People hang up on AI callers.** On two calls in December a store associate picked up, heard the opening, and hung up within seconds. HoldPilot still says what it is, but now in one breath ("Hi, quick question from an AI assistant: how much is your largest live tree?"), with "this call is transcribed" on its next line. If someone hangs up right after the opening without a word, it calls back once, a minute later, then reports honestly.
 - **Never guessing about money or identity.** See below.
 
 ## Safety rules in the code
 
-- Its opening line to every new person says it is an AI assistant and that the call is transcribed. The question comes first, in one short sentence, because people hang up on a long robotic start.
+- Its opening line to every new person says it is an AI assistant, in the same breath as the question. Its next line says the call is transcribed.
 - It dials only the demo number, the caller's own number, and, for owner numbers, a number returned by the business lookup or typed by the owner on the HoldPilot machine itself. It never dials a number someone reads out on a call.
 - Looked-up numbers must be US numbers; N11 and service codes, 988, premium-rate numbers and HoldPilot's own numbers are refused. Real calls are capped per day.
 - A closed office or a voicemail ends the call; HoldPilot never talks to a voicemail.
@@ -143,7 +144,7 @@ Callers listed in `OWNER_NUMBERS` can name any business:
 
 ```
 npm install
-npm test                    # 76 tests
+npm test                    # 82 tests
 npm run simulate            # a full demo call where you join, played in memory
 npm run simulate -- miss    # a call where you miss the ring
 ```

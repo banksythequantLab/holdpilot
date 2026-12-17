@@ -42,6 +42,7 @@ export function buildSpokenReport(job, cfg) {
 // Send once, whatever path the call took to get here.
 export async function finalize(job, ctx) {
   if (job.receiptSent) return job.receipt;
+  if (job.retryPending) return null; // calling the business again; the receipt comes after that call
   job.receiptSent = true;
   if (!job.outcome) job.outcome = { type: 'failed', reason: 'the call ended before the task was done' };
   // Reached a person (or a store's assistant) but not put through: let Claude say what was actually learned.
