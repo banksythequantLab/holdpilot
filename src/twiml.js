@@ -41,8 +41,10 @@ export function businessTwiml(cfg, job) {
 // HoldPilot rings the user: briefing first, then "press 1" so voicemail can never be bridged.
 export function userBriefTwiml(cfg, job) {
   const r = new VoiceResponse();
-  const g = r.gather({ numDigits: 1, timeout: 8, action: httpUrl(cfg, `/voice/user-join?${q(job)}`) });
-  g.say(sayVoice(cfg), `${job.briefing} Press 1 to join the call now.`);
+  // Press 1 or just say "yes": a keypress alone was missed twice on real calls.
+  const join = { input: 'dtmf speech', numDigits: 1, timeout: 10, speechTimeout: 'auto', hints: 'yes, join, yeah', actionOnEmptyResult: false, action: httpUrl(cfg, `/voice/user-join?${q(job)}`) };
+  r.gather(join).say(sayVoice(cfg), `${job.briefing} Press 1 or say yes to join the call now.`);
+  r.gather(join).say(sayVoice(cfg), 'To join the call, press 1 or say yes.');
   r.redirect(httpUrl(cfg, `/voice/user-declined?${q(job)}`));
   return r.toString();
 }

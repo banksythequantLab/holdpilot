@@ -95,7 +95,8 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
   app.post('/voice/user-join', async (req, reply) => {
     const job = jobFrom(req);
     if (!job) return xml(reply, T.sayAndHangup('', cfg));
-    if (req.body?.Digits === '1') {
+    const saidYes = /\b(yes|yeah|yep|join|connect me)\b/i.test(req.body?.SpeechResult || '') && !/\b(no|not|don'?t)\b/i.test(req.body?.SpeechResult || '');
+    if (req.body?.Digits === '1' || saidYes) {
       if (job.hooks.onUserJoined?.()) return xml(reply, T.conferenceTwiml(job));
       return xml(reply, T.sayAndHangup(cfg.sendSms ? "Sorry, the representative is no longer on the line. I'll text you what happened." : "Sorry, the representative is no longer on the line. I'll call you back with what happened.", cfg));
     }

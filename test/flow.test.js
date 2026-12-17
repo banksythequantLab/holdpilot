@@ -15,7 +15,7 @@ test('live bridge: menu, silent hold, disclosure, briefing, conference, receipt'
   assert.equal(r.telephony.calls[0].to, '+15550000002', 'first call goes to the business');
   assert.equal(r.userCall.to, '+19175550142', 'second call goes back to the caller');
   assert.match(r.briefing, /Maria from Riverside Dental/);
-  assert.match(r.briefing, /Press 1 to join/);
+  assert.match(r.briefing, /Press 1 or say yes to join/);
   assert.match(r.userCall.twiml, /<Gather/, 'user must press a key, so voicemail is never bridged');
   assert.equal(JSON.parse(r.bizEnd.handoffData).reason, 'bridge');
   assert.match(r.userJoinXml, /<Conference[^>]*>holdpilot-/);
@@ -109,6 +109,19 @@ test('pressing 1 after the rep has gone does not open a conference', async () =>
   const xml = await h.post(`/voice/user-join?job=${h.job.id}&t=${h.job.token}`, { Digits: '1' });
   assert.doesNotMatch(xml, /Conference/);
   assert.match(xml, /no longer on the line/);
+  h.ws.close(); await h.app.close();
+});
+
+test('saying "yes" joins like pressing 1; "no" does not', async () => {
+  const h = await bizHarness();
+  let joined = 0;
+  h.job.hooks.onUserJoined = () => { joined += 1; return true; };
+  h.job.hooks.onUserUnavailable = () => {};
+  const yes = await h.post(`/voice/user-join?job=${h.job.id}&t=${h.job.token}`, { SpeechResult: 'Yes.' });
+  assert.match(yes, /Conference/);
+  const no = await h.post(`/voice/user-join?job=${h.job.id}&t=${h.job.token}`, { SpeechResult: 'No, not now.' });
+  assert.doesNotMatch(no, /Conference/);
+  assert.equal(joined, 1);
   h.ws.close(); await h.app.close();
 });
 
