@@ -55,6 +55,11 @@ test('finds callback times', () => {
   assert.deepEqual(R.factsFrom('the order number is A-1234, thanks'), { 'order number': 'A-1234' });
   assert.deepEqual(R.factsFrom('call Home Depot about my order'), {});
   assert.equal(R.decideHuman({ transfers: 0, botRep: true }, 'Understood. A colleague will take it from here.').type, 'hold');
+  assert.ok(R.isRecording("At The Home Depot, we're all about the next generation.", 'The Home Depot'));
+  assert.ok(R.isRecording('We\'ll train you. Apply now at careers.homedepot.com.', 'The Home Depot'));
+  assert.ok(!R.isRecording('Garden center, this is Mike. How can I help?', 'The Home Depot'));
+  assert.ok(!R.isRecording('Oh, $89.', 'The Home Depot'));
+  assert.ok(!R.isRecording('Home Depot, how may I help you?', 'The Home Depot'));
   // A cashier talking to someone at the register is not asking us for a card.
   assert.deepEqual(R.needsFrom('Just put your credit card on there.'), []);
   assert.deepEqual(R.needsFrom("What's the card you'd like to use?"), ['payment details']);

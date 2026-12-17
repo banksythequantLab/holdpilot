@@ -139,7 +139,9 @@ export function handleBusiness(socket, ctx) {
     setPhase('human');
     // Already introduced to this party (no transfer since): don't say the whole opening again,
     // just answer what they said. A phone bot's yes/no step and its next prompt are one party.
-    if (job.introduced && job.introducedAt === (job.transfers || 0)) {
+    // Someone coming back from hold with the answer ("Oh, the big ones are $89") already heard our
+    // question: answer them rather than start over.
+    if (job.introduced && (job.introducedAt === (job.transfers || 0) || /\$\s?\d/.test(text))) {
       respond(text).catch((err) => log.error(err));
       return;
     }
@@ -223,6 +225,18 @@ export function handleBusiness(socket, ctx) {
       return;
     }
     if ((phase === 'menu' || phase === 'hold') && R.isBareThanks(text)) return;
+    // The person put us back on hold (ad copy, "your call is important"): wait quietly, and whoever
+    // picks up next gets the opening again.
+    if (phase === 'human' && R.isRecording(text, biz().name)) {
+      job.transfers = (job.transfers || 0) + 1;
+      job.botRep = false;
+      job.repName = null;
+      unanswered = '';
+      if (nudgeTimer) { clearTimeout(nudgeTimer); timers.delete(nudgeTimer); nudgeTimer = null; }
+      job.log('system', 'Back on hold.');
+      setPhase('hold');
+      return;
+    }
     // A phone bot asking for the customer number before it lets us through: give it, if we have it.
     if (phase === 'menu' || phase === 'hold') {
       const fact = R.answerFromFacts(job, text);
@@ -268,7 +282,7 @@ export function handleBusiness(socket, ctx) {
         setPhase('hold');
         return;
       }
-      if (kind === 'human' || (phase === 'hold' && kind === 'unknown' && /\?\s*$|^hello\b/i.test(text))) {
+      if (kind === 'human' || (phase === 'hold' && (job.transfers > 0 ? R.looksHuman(text) : kind === 'unknown' && /\?\s*$|^hello\b/i.test(text)))) {
         setPhase('greeting');
         return queue(text, (whole) => { if (!ended) toHuman(whole); });
       }

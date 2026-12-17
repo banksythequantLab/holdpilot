@@ -72,7 +72,19 @@ const YES_NO_PROMPT = /\b(say|answer|confirm with|reply|respond with|please (say
 export const isYesNoPrompt = (t) => YES_NO_PROMPT.test(String(t || ''));
 // A recording's "Thank you." is not someone picking up.
 export const isBareThanks = (t) => /^(ok(ay)?[,.]? )?(thank you|thanks)( very much)?[.!]?$/i.test(String(t || '').trim());
-export const looksHuman = (t) => HUMAN.test(String(t || ''));
+// A person, not a recording: a greeting, a price said out loud, a short "oh"/"okay"/"yeah".
+export const looksHuman = (t) => HUMAN.test(String(t || '')) || /\$\s?\d|^(hello|hi|hey|yes|yeah|yep|okay|ok|oh|um|so)\b/i.test(String(t || '').trim());
+
+// Hold-line ad copy heard after someone answered: they've put us back on hold.
+const RECORDING = /\b(did you know|apply now|join our team|careers\.|visit [\w.]+\.(com|org)|[\w-]+\.com\b|message and data rates|equal opportunity employer|we'?re all about|(is|are) committed to|how doers|your call is (very )?important|all (of )?our (representatives|associates|agents)|please (stay|remain) on the line|next available|thank you for (holding|your patience)|in the order (it was )?received)\b/i;
+export function isRecording(text, bizName = '') {
+  const t = String(text || '');
+  if (looksHuman(t) || /\?\s*$/.test(t)) return false;
+  if (RECORDING.test(t)) return true;
+  // "At The Home Depot, we're..." / "The Home Depot is ...": the business talking about itself in a long sentence.
+  const name = String(bizName).replace(/^the\s+/i, '').trim();
+  return Boolean(name) && new RegExp(`\\b(at|the) ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(t) && t.split(/\s+/).length >= 7;
+}
 
 // What kind of thing just spoke on the business line?
 const CLOSED = /(office|we) (is|are) (now |currently )?closed|outside (of )?(our )?(normal |regular )?(business|office) hours|our (business |office )?hours are|leave (us )?a (message|voicemail)|after the (tone|beep)|mailbox is full|no longer in service|has been disconnected|not a working number/i;

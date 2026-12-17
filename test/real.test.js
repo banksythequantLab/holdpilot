@@ -964,6 +964,29 @@ test('no goodbye on words that began while HoldPilot was still asking', async ()
   await h.close();
 });
 
+test('put back on hold after "How may I help you?": HoldPilot goes quiet, then hears the price', async () => {
+  const llm = { ...quietLlm, openingLine: async () => 'quick question from an AI assistant: how much is your largest live tree?', decideHuman: async (job, heard) => (/\$89/.test(heard) ? { type: 'done', answer: 'The largest live tree is $89.', text: 'Great, thank you. Goodbye.' } : { type: 'say', text: 'Sorry, I am looking for the price of your biggest live tree.' }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'tree price', summary: 'find out how much their largest live tree costs', name: 'my client', prefer: 'report', business: { id: 'hd6', name: 'The Home Depot', address: 'Secaucus', number: '+12015550188', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(60);
+  leg.prompt('Secaucus Home Depot. How may I help you?');
+  await h.settle(400);
+  const before = leg.said().length;
+  for (const r of ["At The Home Depot, we're all about the next generation.", 'The next generation of home improvement materials.', 'Did you know if your home was built before 1978,', 'Apply now at careers.homedepot.com.']) {
+    leg.prompt(r);
+    await h.settle(300);
+  }
+  assert.equal(leg.said().length, before, `quiet on hold: ${leg.said().slice(before).join(' | ')}`);
+  leg.prompt('Garden center. Oh, the big ones, nine feet, are $89.');
+  await h.settle(500);
+  assert.match(leg.said().join(' '), /Goodbye/);
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });
