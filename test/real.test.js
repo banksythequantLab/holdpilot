@@ -869,6 +869,41 @@ test('one introduction per party: a phone bot\'s next prompt gets an answer, not
   await h.close();
 });
 
+test('call page: a readable record of the call, token-protected', async () => {
+  const h = await harness();
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price of a tree', summary: 'find out the price of a tree', name: 'my client', prefer: 'report', business: { id: 'cp', name: 'Garden <Shop>', address: '1 Main St', number: '+12015550100', real: true } });
+  job.log('HoldPilot', 'Hi, quick question.');
+  job.log('Garden <Shop>', 'It is $89.');
+  const ok = await h.app.inject({ method: 'GET', url: `/call/${job.id}?t=${job.token}` });
+  assert.equal(ok.statusCode, 200);
+  assert.match(ok.body, /Garden &lt;Shop&gt;/);
+  assert.match(ok.body, /It is \$89\./);
+  const bad = await h.app.inject({ method: 'GET', url: `/call/${job.id}?t=wrong` });
+  assert.equal(bad.statusCode, 404);
+  await h.close();
+});
+
+test('a bot that ignores "connect me to a person" gets "Representative." and then 0', async () => {
+  const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'price of largest live tree', summary: 'find out how much their largest live tree costs', name: 'my client', prefer: 'report', business: { id: 'jl2', name: "Lowe's", address: 'Jersey City', number: '+12012343170', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(40);
+  leg.prompt("Hi, I'm Lowe's virtual store assistant. What can I help you with today?");
+  await h.settle();
+  for (const q of ['What item are you looking for?', 'Can you tell me the item name?', 'What product can I look up?', 'Which item would you like?']) {
+    leg.prompt(q);
+    await h.settle();
+  }
+  const said = leg.said();
+  assert.ok(said.includes('Representative.'), said.join(' | '));
+  assert.ok(leg.got.some((m) => m.type === 'sendDigits' && m.digits === '0'), 'pressed 0');
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

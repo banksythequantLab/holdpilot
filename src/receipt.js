@@ -65,6 +65,7 @@ export async function finalize(job, ctx) {
   // You were already put through to the business on a bridged call; otherwise ring you with the result.
   if (ctx.cfg.reportByCall && job.outcome.type !== 'bridged') {
     job.spokenReport = buildSpokenReport(job, ctx.cfg);
+    if (ctx.cfg.publicHost) job.log('system', `Call page: https://${ctx.cfg.publicHost}/call/${job.id}?t=${job.token}`);
     await placeReportCall(ctx, job);
   }
   return job.receipt;

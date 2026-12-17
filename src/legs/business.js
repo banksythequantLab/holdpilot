@@ -119,6 +119,11 @@ export function handleBusiness(socket, ctx) {
         ? (departmentFor(job) === 'a customer service agent' ? 'Could you connect me to a customer service agent, please?' : `Could you connect me to ${departmentFor(job)}, or a store associate, please?`)
         : `I'd like to speak with a person, please. Can you transfer me to ${departmentFor(job)}?` };
     }
+    // Asked twice in plain words and still a bot: try what phone menus listen for, then 0.
+    if ((job.personAsks || 0) < 4) {
+      job.personAsks += 1;
+      return job.personAsks === 3 ? { type: 'say', text: 'Representative.' } : { type: 'press', digits: '0' };
+    }
     if (job.botSince && Date.now() - job.botSince > cfg.botGiveUpMs) {
       return { type: 'done', answer: "Their phone assistant couldn't find it and didn't connect me to a person." };
     }
@@ -321,6 +326,10 @@ export function handleBusiness(socket, ctx) {
           if (nudgeTimer) { clearTimeout(nudgeTimer); timers.delete(nudgeTimer); nudgeTimer = null; }
           job.repName = null;
           return setPhase('hold');
+        case 'press':
+          send({ type: 'sendDigits', digits: action.digits });
+          job.log('HoldPilot', `[pressed ${action.digits}]`);
+          return undefined;
         case 'transfer':
           // Go with their transfer and wait for the next person like we waited on hold.
           job.transfers = (job.transfers || 0) + 1;

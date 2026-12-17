@@ -4,6 +4,7 @@
 import Fastify from 'fastify';
 import { createRealIntake } from './legs/realIntake.js';
 import { startBusinessCall } from './legs/intake.js';
+import { callPage } from './jobs.js';
 
 // Run one typed request through the owner intake. Returns what HoldPilot said and, if it
 // started a call, the job. With confirm: true, a read-back is answered "Yes." automatically.
@@ -55,6 +56,19 @@ export async function buildLocalApi(ctx) {
     const from = to || owner;
     if (!(cfg.ownerNumbers || []).includes(from)) return reply.code(400).send({ error: 'results can only go to an owner number' });
     return runTextRequest(ctx, { text, from, confirm, replies, business, facts, handle });
+  });
+
+  // GET /calls: every call since the server started, newest first, each linked to its page.
+  app.get('/calls', async (req, reply) => {
+    const list = jobs.all ? jobs.all() : [];
+    const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const rows = list.slice().reverse().map((j) => `<li><a href="/call/${j.id}">${esc(j.business?.name)}</a> · ${esc(new Date(j.createdAt).toLocaleString('en-US', { timeZone: 'America/New_York' }))} · ${esc(j.summary)} · <i>${esc(j.outcome?.type || j.status)}</i></li>`).join('');
+    return reply.type('text/html; charset=utf-8').send(`<!doctype html><meta charset="utf-8"><title>HoldPilot calls</title><body style="font:15px system-ui;max-width:900px;margin:24px auto"><h1>HoldPilot calls</h1><ul>${rows || '<li>No calls yet.</li>'}</ul>`);
+  });
+  app.get('/call/:id', async (req, reply) => {
+    const job = jobs.get(req.params.id);
+    if (!job) return reply.code(404).type('text/plain').send('Not found');
+    return reply.type('text/html; charset=utf-8').send(callPage(job));
   });
 
   // GET /jobs/:id: the full transcript, no token needed from this machine.

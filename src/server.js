@@ -3,7 +3,7 @@ import websocket from '@fastify/websocket';
 import formbody from '@fastify/formbody';
 import twilio from 'twilio';
 import { httpUrl, wsUrl } from './config.js';
-import { createJobStore, publicView } from './jobs.js';
+import { createJobStore, publicView, callPage } from './jobs.js';
 import { createBrain } from './brain/index.js';
 import { createTelephony } from './telephony.js';
 import { createPlaces } from './places.js';
@@ -58,6 +58,12 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
     const job = ctx.jobs.get(req.params.id);
     if (!job || job.token !== req.query.t) return reply.code(404).send({ error: 'not found' });
     return publicView(job);
+  });
+
+  app.get('/call/:id', async (req, reply) => {
+    const job = ctx.jobs.get(req.params.id);
+    if (!job || job.token !== req.query.t) return reply.code(404).type('text/plain').send('Not found');
+    return reply.type('text/html; charset=utf-8').send(callPage(job));
   });
 
   // ----- user calls HoldPilot -----
