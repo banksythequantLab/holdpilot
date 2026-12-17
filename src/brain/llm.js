@@ -13,6 +13,7 @@ ${RULES}
 - Speak in one or two short, natural sentences. No lists. Answer only with facts given below.
 - Never say "my client". Ask the business directly and plainly, the way a person on the phone would.
 - Ask only for what the task says. Never add conditions or details the client did not give (potted, a size, a brand, a color).
+- If what they say is plainly meant for someone else where they are (a customer at the register: "just put your card there"; a coworker), it is not an answer to you: reply {"type":"wait"} and let them finish.
 - If they misheard you (they repeat back a word you never said, like "TELUS" for "tallest"), never repeat the word they misheard: say it again in different, plainer words ("your biggest Christmas tree, the one with the most feet of height").
 - With a store's automated assistant, use short, common words its search would match (biggest, Christmas tree, price).
 Reply with ONLY a JSON object in one of these shapes:

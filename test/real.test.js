@@ -944,6 +944,26 @@ test('a person hangs up right after the opening: HoldPilot calls once more, and 
   await h.close();
 });
 
+test('no goodbye on words that began while HoldPilot was still asking', async () => {
+  const llm = { ...quietLlm, openingLine: async () => 'quick question from an AI assistant: how much is your largest live tree?', decideHuman: async (job, heard) => (/credit card/.test(heard) ? { type: 'say', text: 'Sorry, how much does your biggest live Christmas tree cost?' } : { type: 'done', text: "Okay, I'll pass that along. Thank you. Goodbye." }), summarizeCall: async () => null };
+  const h = await harness({ llm, env: { SPEECH_MS_PER_CHAR: '20' } });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'tree price', summary: 'find out how much their largest live tree costs', name: 'my client', prefer: 'report', business: { id: 'hd7', name: 'The Home Depot', address: 'Secaucus', number: '+12015550188', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(60);
+  leg.prompt('Garden center, how may I help you?');
+  await h.settle(2500);
+  leg.prompt('Just put your credit card on there.');
+  for (let i = 0; i < 100 && leg.said().length < 2; i += 1) await h.settle(50);
+  assert.equal(leg.said().length, 2);
+  leg.prompt('Uh-huh, yeah.'); // starts while our second line is still playing
+  await h.settle(400);
+  assert.ok(!leg.said().some((l) => /Goodbye/.test(l)), leg.said().join(' | '));
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

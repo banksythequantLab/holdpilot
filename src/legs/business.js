@@ -305,7 +305,10 @@ export function handleBusiness(socket, ctx) {
       if (action.type !== 'wait') unanswered = '';
       // They started this while our last line was still playing: it isn't a reply to it, and our
       // line already covers the request. Let them answer it before we talk again.
-      if (action.type === 'say' && !action.facts && unansweredSince <= saidUntil && unansweredSince >= saidAt - 2500) return;
+      const overlapped = unansweredSince <= saidUntil && unansweredSince >= saidAt - 2500;
+      if (action.type === 'say' && !action.facts && overlapped) return;
+      // Nor do we hang up on words that started while we were still asking: give them the chance to answer.
+      if ((action.type === 'done' || action.type === 'giveup') && overlapped && !/\$\s?\d|\d+\s*(dollars|bucks)/i.test(heard)) return;
       switch (action.type) {
         case 'wait':
           // If they go quiet after "let me look", check in once rather than sit in silence forever.

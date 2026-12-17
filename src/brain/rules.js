@@ -105,8 +105,12 @@ const NEEDS = [
   [/zip code|address/i, 'address'],
   [/which (one|day|time|works|would)|what (day|time) works|would (they|he|she|you) (like|prefer)|does .{0,40} work/i, 'your choice of option'],
 ];
+// Identity and payment details count only when they're asked of us. "Just put your credit card on
+// there" is a cashier talking to a customer at the register, not a request for HoldPilot's card.
+const ASKS_FOR = /\?|\b(can|could|may) (i|we) (get|have|grab|take)\b|\b(i|we)('ll| will| would)? need\b|\b(need|require)s? (the|your|his|her|their|a)\b|\bwhat('s| is) (the|your|his|her|their)\b|\b(give|provide|read|tell) (me|us)\b|\bplease (provide|give|confirm|tell|verify)\b|\bto (verify|confirm|pay|hold)\b|\brequired\b/i;
 export function needsFrom(text) {
-  return NEEDS.filter(([re]) => re.test(text)).map(([, label]) => label);
+  const asked = ASKS_FOR.test(text);
+  return NEEDS.filter(([re, label]) => re.test(text) && (asked || label === 'your choice of option')).map(([, label]) => label);
 }
 
 const WHEN = /(between [^.?!]+? and [^.?!,]+|(?:at|by|around|after|before) \d{1,2}(?::\d\d)?\s?(?:a\.?m\.?|p\.?m\.?|o'clock)?(?: (?:today|tomorrow|this (?:afternoon|morning|evening)))?|(?:later )?(?:today|this (?:afternoon|morning|evening))|tomorrow(?: (?:morning|afternoon|evening))?|within [^.?!,]+|in (?:the next |about )?\d+ (?:minutes?|hours?)|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?: (?:morning|afternoon|evening))?)/i;
