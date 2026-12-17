@@ -122,7 +122,7 @@ Every item here came from a real test call, and each has a test built from that 
 
 ## Safety rules in the code
 
-- It says it is an AI assistant in its first sentence to the business, and that the call is transcribed.
+- Its opening line to every new person says it is an AI assistant and that the call is transcribed. The question comes first, in one short sentence, because people hang up on a long robotic start.
 - It dials only the demo number, the caller's own number, and, for owner numbers, a number returned by the business lookup or typed by the owner on the HoldPilot machine itself. It never dials a number someone reads out on a call.
 - Looked-up numbers must be US numbers; N11 and service codes, 988, premium-rate numbers and HoldPilot's own numbers are refused. Real calls are capped per day.
 - A closed office or a voicemail ends the call; HoldPilot never talks to a voicemail.

@@ -152,8 +152,10 @@ export function handleBusiness(socket, ctx) {
     const clean = opening && opening
       .replace(/([.!?]\s+)(?:hi|hello|hey)(?: there)?[,!.]?\s+(\w)/i, (_, p, c) => p + c.toUpperCase())
       .replace(/^(?:hi|hello|hey)(?: there)?[,!.]?\s+/i, '');
-    const line = clean
-      ? `${hi}, ${clean}${notice}`
+    // "Hi Assim, how much is…": the written line's first word follows the greeting in lower case.
+    const lead = clean && !/^I\b|^I'm\b/.test(clean) ? clean[0].toLowerCase() + clean.slice(1) : clean;
+    const line = lead
+      ? `${hi}, ${lead}${notice}`
       : `${hi}, quick question, I'm an AI assistant calling for ${who}. They'd like to ${forBusiness(job.summary)}.${notice}`;
     // Not interruptible: a "Hello?" from the other end must not cut it off after two words.
     say(line, { interruptible: false });

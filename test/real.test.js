@@ -904,6 +904,21 @@ test('a bot that ignores "connect me to a person" gets "Representative." and the
   await h.close();
 });
 
+test('a question-first opening still carries the AI disclosure, greeting in lower case', async () => {
+  const llm = { ...quietLlm, openingLine: async () => "How much is your largest live Christmas tree? I'm an AI assistant asking for a customer.", decideHuman: async () => ({ type: 'wait' }), summarizeCall: async () => null };
+  const h = await harness({ llm });
+  const job = h.jobs.create({ userNumber: OWNER, task: 'tree price', summary: 'find out how much their largest live tree costs', name: 'my client', prefer: 'report', business: { id: 'hd9', name: 'The Home Depot', address: 'North Bergen', number: '+12015550188', real: true } });
+  const leg = await h.open('/ws/business');
+  leg.send({ type: 'setup', customParameters: { jobId: job.id, token: job.token } });
+  await h.settle(60);
+  leg.prompt('Thanks for calling Home Depot, this is Dana. How can I help you?');
+  await h.settle(400);
+  assert.equal(leg.said()[0], "Hi Dana, how much is your largest live Christmas tree? I'm an AI assistant asking for a customer. The call is transcribed.");
+  leg.ws.close();
+  await h.settle(100);
+  await h.close();
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });
