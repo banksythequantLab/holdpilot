@@ -1,9 +1,43 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
-// In-memory job store. One job = one task HoldPilot is handling for one caller.
-export function createJobStore() {
+const KEEP = 500; // most recent jobs kept on disk
+
+function withMethods(job) {
+  job.log = function log(who, text) { this.transcript.push({ at: new Date().toISOString(), who, text }); };
+  job.setStatus = function setStatus(s) { this.status = s; if (s !== 'finished') this.phaseReached = s; };
+  return job;
+}
+
+// Job store. One job = one task HoldPilot is handling for one caller. With `file`, jobs are saved to
+// disk every few seconds and loaded at start, so call pages and /calls survive a restart.
+export function createJobStore({ file } = {}) {
   const jobs = new Map();
   const recent = new Map(); // caller -> timestamps of recent jobs
+  if (file) {
+    try {
+      for (const j of JSON.parse(readFileSync(file, 'utf8'))) {
+        // A call that was live when the server stopped can't continue.
+        if (j.status !== 'finished') { j.status = 'finished'; j.outcome ||= { type: 'failed', reason: 'HoldPilot restarted during the call' }; }
+        jobs.set(j.id, withMethods({ ...j, hooks: {} }));
+      }
+    } catch { /* first run, or an unreadable file: start empty */ }
+    let last = '';
+    const save = () => {
+      const list = [...jobs.values()].slice(-KEEP).map(({ hooks, log, setStatus, ...rest }) => rest);
+      const text = JSON.stringify(list);
+      if (text === last) return;
+      try {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(`${file}.tmp`, text);
+        renameSync(`${file}.tmp`, file);
+        last = text;
+      } catch { /* disk trouble must never stop a call */ }
+    };
+    setInterval(save, 3000).unref();
+    process.once('beforeExit', save);
+  }
 
   return {
     get: (id) => jobs.get(id),
@@ -36,14 +70,8 @@ export function createJobStore() {
         receiptSent: false,
         transcript: [],
         hooks: {}, // onUserJoined / onUserUnavailable, set by the business leg
-        log(who, text) {
-          this.transcript.push({ at: new Date().toISOString(), who, text });
-        },
-        setStatus(s) {
-          this.status = s;
-          if (s !== 'finished') this.phaseReached = s;
-        },
       };
+      withMethods(job);
       jobs.set(job.id, job);
       recent.set(userNumber, [...(recent.get(userNumber) || []), Date.now()]);
       return job;

@@ -21,7 +21,7 @@ export async function buildApp({ cfg, telephony, brain, jobs, places, logger = f
 
   const ctx = {
     cfg,
-    jobs: jobs || createJobStore(),
+    jobs: jobs || createJobStore({ file: cfg.jobsFile }),
     brain: brain || createBrain(cfg, { log: app.log }),
     telephony: telephony || createTelephony(cfg, app.log),
     places: places === undefined ? createPlaces(cfg) : places,

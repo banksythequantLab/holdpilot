@@ -9,6 +9,7 @@ import { buildLocalApi } from './localApi.js';
 try { Object.assign(process.env, parseEnv(readFileSync('.env', 'utf8'))); } catch { /* no .env file: use the real environment */ }
 
 const cfg = loadConfig();
+cfg.jobsFile ??= 'data/jobs.json';
 const app = await buildApp({ cfg, logger: true });
 await app.listen({ port: cfg.port, host: '0.0.0.0' });
 

@@ -987,6 +987,29 @@ test('put back on hold after "How may I help you?": HoldPilot goes quiet, then h
   await h.close();
 });
 
+test('call history survives a restart (jobs saved to disk)', async () => {
+  const { createJobStore } = await import('../src/jobs.js');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'hp-'));
+  const file = join(dir, 'jobs.json');
+  const a = createJobStore({ file });
+  const done = a.create({ userNumber: OWNER, task: 't', summary: 'find out the price', name: 'my client', prefer: 'report', business: { name: 'Shop', number: '+12015550100', real: true } });
+  done.log('Shop', 'It is $89.');
+  done.setStatus('finished');
+  const live = a.create({ userNumber: OWNER, task: 't', summary: 'still on hold', name: 'my client', prefer: 'report', business: { name: 'Shop', number: '+12015550100', real: true } });
+  live.setStatus('hold');
+  await new Promise((r) => setTimeout(r, 3300));
+  const b = createJobStore({ file });
+  assert.equal(b.get(done.id).transcript[0].text, 'It is $89.');
+  assert.equal(b.get(done.id).token, done.token);
+  assert.equal(b.get(live.id).status, 'finished');
+  assert.match(b.get(live.id).outcome.reason, /restarted/);
+  b.get(done.id).log('system', 'still works'); // methods come back too
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("a store's phone bot: HoldPilot asks for the right department first, and the person who answers hears the full opening", async () => {
   const llm = { ...quietLlm, decideHuman: async () => ({ type: 'say', text: 'I am looking for the price of your largest live tree.' }), summarizeCall: async () => null };
   const h = await harness({ llm });

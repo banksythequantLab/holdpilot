@@ -1,0 +1,1 @@
+﻿Under the hood: Twilio ConversationRelay on both calls, a Conference to bring me in, Claude for the conversation, and plain rules, not the model, for money, identity, and which numbers it may dial. Eighty-four tests, many of them replays of real calls.

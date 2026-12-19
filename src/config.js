@@ -48,6 +48,8 @@ export function loadConfig(env = process.env) {
     reportByCall: env.REPORT_BY_CALL !== '0',
     // Typed requests for testing, on 127.0.0.1 only. 0 turns it off.
     localPort: num(env.LOCAL_PORT, 8096),
+    // Where call history is saved so it survives restarts (the server sets data/jobs.json; tests keep it in memory).
+    jobsFile: env.JOBS_FILE || undefined,
     // A missed result call is retried this many times in all, this far apart.
     reportTries: num(env.REPORT_TRIES, 3),
     reportRetryMs: num(env.REPORT_RETRY_MS, 120000),
