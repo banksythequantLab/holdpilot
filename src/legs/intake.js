@@ -43,7 +43,8 @@ export function handleIntake(socket, ctx) {
   };
 
   function readBack() {
-    const plan = draft.prefer === 'callback' ? 'call you back with what they say' : 'ring you when a person picks up';
+    const plan = draft.prefer === 'callback' ? 'ask them to call you back'
+      : draft.prefer === 'report' ? 'call you back with what they say' : 'ring you when a person picks up';
     const forWhom = draft.name === 'my client' ? '' : ` for ${draft.name}`;
     const where = draft.business.address ? ` at ${draft.business.address}` : '';
     const found = real ? `I found ${draft.business.name}${where}. ` : 'Got it. ';
@@ -67,7 +68,11 @@ export function handleIntake(socket, ctx) {
       return {
         task: whole, summary,
         name: extractName(whole) || 'my client',
-        prefer: prefersCallback(whole) ? 'callback' : 'bridge',
+        // "Ask them if…, and call me back with what they say": a question to get answered, reported by call.
+        // Only "have them call me back" asks the business itself to call.
+        prefer: /\b(have|ask|get) (them|someone|her|him) (to )?call me\b/i.test(whole) ? 'callback'
+          : (/^(find out|ask|check|see)\b/i.test(summary) || /what they say|let me know|tell me/i.test(whole)) ? 'report'
+          : prefersCallback(whole) ? 'callback' : 'bridge',
         business: demoBusiness,
       };
     }
@@ -121,9 +126,9 @@ export function handleIntake(socket, ctx) {
       state = 'closed';
       const job = jobs.create({ userNumber: from, ...draft });
       job.log('You', draft.task);
-      const t = job.prefer === 'callback'
-        ? "On it. You can hang up. I'll call you back with what they say."
-        : "On it. You can hang up. I'll ring you when a person picks up.";
+      const t = job.prefer === 'bridge'
+        ? "On it. You can hang up. I'll ring you when a person picks up."
+        : "On it. You can hang up. I'll call you back with what they say.";
       say(t); endAfter(t);
       startBusinessCall(job, ctx).catch((err) => log.error(err));
       return;
