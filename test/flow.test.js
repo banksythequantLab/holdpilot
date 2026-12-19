@@ -70,6 +70,13 @@ async function bizHarness(env = {}) {
   return { app, cfg, telephony, job, ws, got, send, prompt, settle, post };
 }
 
+test('judge-style request: "ask if they have an opening… and call me back" is a question, reported by call', async () => {
+  const r = await runScenario({ userSays: 'Hi, this is Sam Lee. Can you ask Riverside Dental if they have an opening next Tuesday afternoon for a cleaning, and call me back with what they say?' });
+  const said = r.lines.filter((l) => l.who === 'HoldPilot').map((l) => l.text).join(' | ');
+  assert.match(said, /call you back with what they say/, said);
+  assert.doesNotMatch(said, /call them back with the result/i, said);
+});
+
 test('menu read out one option at a time still gets the right key', async () => {
   const h = await bizHarness();
   h.send({ type: 'setup', customParameters: { jobId: h.job.id, token: h.job.token } });

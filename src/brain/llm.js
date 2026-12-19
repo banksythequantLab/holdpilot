@@ -179,7 +179,7 @@ Task: ${job.summary}`;
     async summarizeTask(utterance) {
       try {
         const out = await ask(
-          'Rewrite the caller\'s request as a short verb phrase in the third person using "their" (example: "move their Thursday dental cleaning to next week, afternoons"). Drop names and pleasantries. Reply with the phrase only.',
+          'Rewrite the caller\'s request as a short verb phrase in the third person using "their" (example: "move their Thursday dental cleaning to next week, afternoons"). Keep its meaning exactly: asking whether something is available is not booking it ("find out if they have an opening next Tuesday afternoon for a cleaning"). Drop names, pleasantries, and how the caller wants to hear back (call me back, let me know). If no task is stated at all (only a greeting or a name), reply exactly: handle a request. Reply with the phrase only.',
           utterance, 60);
         return out && out.length < 200 ? out.replace(/[."]+$/g, '').replace(/^"/, '') : null;
       } catch {

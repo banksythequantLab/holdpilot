@@ -8,7 +8,8 @@ export function handleMockRep(socket, ctx) {
   let state = 'open';
   let saidWait = false;
 
-  const CALLBACK = /call (them|him|her|me) back|callback|call back/i;
+  // Only an actual request for a callback, not "they'd like … and call them back with the result".
+  const CALLBACK = /\b(could|can|would) (someone|you) call (them|him|her|me) back\b|\bcall (them|him|her|me) back (later|at|between|when)\b|\bcallback\b/i;
 
   socket.on('message', (raw) => {
     let msg;

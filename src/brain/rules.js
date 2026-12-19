@@ -258,7 +258,12 @@ export function extractName(text) {
 }
 
 export function prefersCallback(text) {
-  return /call ?back|don'?t (bridge|connect|ring|call) me|just text me|i can'?t talk/i.test(text);
+  return /call ?back|call (me|us) back|(get|ring) back to me|let me know (what|if)|tell me what they say|don'?t (bridge|connect|ring|call|put) me|just text me|i can'?t talk|handle it/i.test(text);
+}
+
+// "…, and call me back with what they say" is how to report, not part of the task the business hears.
+export function stripReportWish(task) {
+  return String(task || '').replace(/[,;]?\s*(and|then)?\s*(call|ring|get back to) (me|them|him|her|us) back\b.*$/i, '').replace(/[,;]?\s*(and|then)?\s*(let (me|them) know|tell (me|them)) (what|if)\b.*$/i, '').trim();
 }
 
 // "I need to move my Thursday cleaning, under Alex" -> "move their Thursday cleaning"

@@ -155,7 +155,8 @@ export function handleIntake(socket, ctx) {
     if (socket.readyState !== 1) return;
     if (result === 'stop') { state = 'closed'; endAfter('x'.repeat(80)); return; }
     if (result === 'asked') { state = 'ask'; return; }
-    if (!result) { state = 'ask'; parts = []; say('Sorry, I missed that. What do you need me to do?'); return; }
+    // No task yet ("Hi, this is Sam Lee."): keep what they said (the name) and ask for the task.
+    if (!result) { state = 'ask'; say(real ? 'Sorry, I missed that. What do you need me to do?' : `What would you like me to ask ${cfg.businessName}?`); return; }
     draft = result;
     state = 'confirm';
     readBack();

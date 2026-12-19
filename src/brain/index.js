@@ -89,7 +89,10 @@ export function createBrain(cfg, { llm, log } = {}) {
       return llm?.openingLine ? llm.openingLine(job) : null;
     },
     async summarizeTask(utterance) {
-      return (llm && (await llm.summarizeTask(utterance))) || rules.summarizeTask(utterance);
+      const s = (llm && (await llm.summarizeTask(utterance))) || rules.summarizeTask(utterance);
+      // A greeting alone is not a task; how to report back is not part of the task.
+      if (!s || /\b(no task|just a greeting|greeting only|handle a request)\b/i.test(s)) return 'handle a request';
+      return rules.stripReportWish(s) || 'handle a request';
     },
   };
 }
