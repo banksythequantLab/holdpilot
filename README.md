@@ -144,7 +144,7 @@ Callers listed in `OWNER_NUMBERS` can name any business:
 
 ```
 npm install
-npm test                    # 82 tests
+npm test                    # 86 tests
 npm run simulate            # a full demo call where you join, played in memory
 npm run simulate -- miss    # a call where you miss the ring
 ```
